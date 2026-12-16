@@ -14,6 +14,14 @@ from litdepth.strata.descriptions import (
     load_kg_sentences,
     load_wikicrow_index,
 )
+from litdepth.strata.fetch import (
+    FetchError,
+    FetchResult,
+    download_source,
+    fetch_sources,
+    verify_local_file,
+    write_manifest,
+)
 from litdepth.strata.gene2pubmed import load_entrez_symbol_map, publication_counts
 from litdepth.strata.goa import (
     EXPERIMENTAL_EVIDENCE_CODES,
@@ -26,6 +34,12 @@ from litdepth.strata.sources import SOURCES, Source, source_path
 from litdepth.strata.string_db import build_graph, degree_table, load_string_aliases
 
 __all__ = [
+    "FetchError",
+    "FetchResult",
+    "download_source",
+    "fetch_sources",
+    "verify_local_file",
+    "write_manifest",
     "SanityReport",
     "StrataInputs",
     "build_strata_table",

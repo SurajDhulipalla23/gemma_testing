@@ -8,11 +8,29 @@ address the source was documented at; none has been downloaded and format-checke
 repository. Treat every one as a lead to confirm, not a fact. Verify, then flip the flag
 in the registry — that is what the flag is for.
 
-To see what is present and what is missing:
+To see what is present and what is missing (downloads nothing):
 
 ```bash
-.venv/bin/litdepth fetch-sources --root data --check-only
+make sources
 ```
+
+To actually download the automatable set (~418 MB):
+
+```bash
+make fetch-sources
+```
+
+Downloading is opt-in: `litdepth fetch-sources` reports unless given `--download`, so a
+status check never starts a 418 MB transfer. Each file streams to `<name>.part` and is
+renamed only on completion, so an interrupted run leaves nothing that a later run would
+mistake for a complete file. Every fetched file is hashed and recorded in
+`data/strata/MANIFEST.json`, merged rather than overwritten.
+
+A download whose size differs from the registry's recorded size by more than 25% is
+**refused** — kept as `.part` for inspection, not promoted to the destination — on the
+grounds that it is a different release or a truncated transfer rather than the file the
+URL was verified against. The tolerance is generous because these resources grow between
+releases; the actual version pin is the SHA-256 in the manifest.
 
 ## Pin every release, and record it
 
@@ -42,9 +60,10 @@ Tuesday.
 | `string_links` | `9606.protein.links.v12.0.txt.gz` | Hub degree (confounder) and pairing distance. Threshold `combined_score` before computing degree; the default is 700. |
 | `string_info` | `9606.protein.info.v12.0.txt.gz` | STRING protein ID → preferred gene name. |
 
-`fetch-sources` prints the URLs but does not download: these are large files from
-addresses that have not been verified, and fetching them is a decision to make
-deliberately. Download them yourself, into `data/`, under the filenames above.
+All six were confirmed to resolve on 2026-12-15 (HEAD, following redirects, 200 with a
+plausible Content-Length) and are marked `verified=True` in the registry with that date
+and the size seen. `make fetch-sources` will download them. Note what verification does
+not cover: the format. The parser is the format check, the first time it reads the file.
 
 ## Manual sources
 
@@ -95,11 +114,21 @@ conflating them would turn a confound into a finding.
 acceptance, 15.6 GB total. Into `weights/`.
 
 ```bash
-hf download google/cellgemma-e4b --local-dir weights/cellgemma-e4b
+make fetch-model
 ```
 
-Needs `huggingface_hub`. The `hf` command replaced `huggingface-cli` in mid-2025; the old
-name still works but warns.
+That wraps `scripts/fetch_model.py`, which downloads the snapshot and then extracts the
+preamble from its `README.md` into `weights/cellgemma-e4b/preamble.txt` — the first path
+`load_preamble()` looks for. Run the script with no `--download` to see what it would do.
+
+If you only need the preamble and not 15.6 GB of weights:
+
+```bash
+make fetch-preamble
+```
+
+Both need `huggingface_hub`. The `hf` command replaced `huggingface-cli` in mid-2025; the
+old name still works but warns.
 
 The snapshot's root (verified 2026-12-15) holds the three `model-0000N-of-00003.safetensors`
 shards, `tokenizer.json` (40.6 MB — it carries the ~20K added gene tokens),

@@ -398,10 +398,40 @@ class TestCLI:
         with pytest.raises(SystemExit, match="Phase 0 has not passed"):
             main(["main", "--config", "configs/experiments/phase3_main.yaml", "--allow-dirty"])
 
-    def test_fetch_sources_reports_without_downloading(self, capsys):
+    def test_fetch_sources_reports_without_downloading(self, capsys, tmp_path, monkeypatch):
+        """The status command must report and transfer nothing.
+
+        The old assertion looked for a banner saying no URL was verified, which was true
+        at design time and is not any more: seven sources were confirmed on 2026-12-15.
+        What still matters is the property, not the banner — so this asserts that the
+        command reports, writes no files, and does not open a socket.
+        """
+        import urllib.request
+
         from litdepth.cli import main
 
-        assert main(["fetch-sources", "--check-only"]) == 0
+        def explode(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("fetch-sources opened a network connection")
+
+        monkeypatch.setattr(urllib.request, "urlopen", explode)
+
+        assert main(["fetch-sources", "--root", str(tmp_path)]) == 0
         out = capsys.readouterr().out
         assert "Manual sources" in out
-        assert "no URL in this registry is marked verified" in out
+        assert "Nothing was transferred by this command." in out
+        assert not list(tmp_path.iterdir()), "report mode wrote files"
+
+    def test_check_only_overrides_download(self, capsys, tmp_path, monkeypatch):
+        """--check-only must win over --download, so the safe flag cannot be defeated."""
+        import urllib.request
+
+        from litdepth.cli import main
+
+        def explode(*args, **kwargs):  # pragma: no cover - must not be called
+            raise AssertionError("--check-only still downloaded")
+
+        monkeypatch.setattr(urllib.request, "urlopen", explode)
+
+        assert main(["fetch-sources", "--root", str(tmp_path), "--download", "--check-only"]) == 0
+        assert not list(tmp_path.iterdir())
+        assert "overrides" in capsys.readouterr().err

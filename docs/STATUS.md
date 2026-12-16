@@ -14,7 +14,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | Partly | the preamble file |
-| 1 | `litdepth strata` | Partly | the source downloads (all URLs now verified) |
+| 1 | `litdepth strata` | Partly | running `make fetch-sources` (~418 MB), then DepMap + Pharos by hand |
 | 0 | `litdepth reproduce` | No | weights, GPU, datasets, decoder captures |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
@@ -58,8 +58,19 @@ have corrupted every arm silently; see [PHASE0.md](PHASE0.md) and
 The builder, the parsers and the sanity checks are complete and tested on fixtures: GAF
 2.2 evidence-code filtering, `gene2pubmed` counting with optional date censoring, Pharos
 TDL, DepMap gene effect, STRING degree, knowledge-sentence length. What is missing is the
-input files — see [DATA.md](DATA.md). `litdepth fetch-sources` reports which are present
-and which must be fetched by hand.
+input files — see [DATA.md](DATA.md).
+
+**The fetcher now actually fetches.** `make sources` reports what is present without
+transferring anything; `make fetch-sources` downloads the seven automatable sources
+(~418 MB), hashing each into `data/strata/MANIFEST.json` and refusing any file whose size
+has drifted more than 25% from the registry's recorded value. Downloading is opt-in
+precisely so a status check cannot start a 418 MB transfer.
+
+Once that runs, Phase 1 can build the primary axis (first experimental GO annotation
+year), publication count, description availability and length, and STRING hub degree.
+**TDL and DepMap essentiality will still be missing**, since both are manual, and
+WikiCrow is unavailable — so the first strata table will be partial, and the TDL stratum
+that the spec wants in the headline figure (§4.1 axis 3) is the gap that matters most.
 
 ## What each blocked phase needs
 

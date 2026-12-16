@@ -1,4 +1,5 @@
-.PHONY: help install dev test lint fmt strata pilot main compare analyze clean
+.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble \
+	strata reproduce pilot main compare analyze clean
 
 PY ?= python
 VENV ?= .venv
@@ -25,8 +26,17 @@ fmt: ## Format
 	$(VENV)/bin/python -m ruff format src tests scripts
 	$(VENV)/bin/python -m ruff check --fix src tests scripts
 
-fetch-sources: ## Download the strata source files (large, networked)
-	$(VENV)/bin/python scripts/fetch_strata_sources.py --all
+sources: ## Phase 1: report which strata sources are present (no download)
+	$(VENV)/bin/python scripts/fetch_strata_sources.py --root data/strata
+
+fetch-sources: ## Phase 1: DOWNLOAD the strata sources (~418 MB, networked)
+	$(VENV)/bin/python scripts/fetch_strata_sources.py --root data/strata --download
+
+fetch-model: ## Phase 0: download the CellGemma snapshot (~15.6 GB) + extract the preamble
+	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --download
+
+fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small)
+	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --preamble-only --download
 
 strata: ## Phase 1: build the gene-level literature-depth table
 	$(VENV)/bin/python scripts/build_strata.py --out artifacts/strata_table

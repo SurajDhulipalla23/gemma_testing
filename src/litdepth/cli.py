@@ -98,43 +98,68 @@ def cmd_verify_template(args: argparse.Namespace) -> int:
 
 
 def cmd_fetch_sources(args: argparse.Namespace) -> int:
+    from litdepth.strata.fetch import (
+        disk_space_needed,
+        fetch_sources,
+        format_results,
+        write_manifest,
+    )
     from litdepth.strata.sources import SOURCES
 
     root = Path(args.root)
-    manual: list[str] = []
-    checked: list[tuple[str, str]] = []
+    keys = args.sources or None
 
-    for key, source in sorted(SOURCES.items()):
-        target = root / source.filename
-        if source.manual or source.url is None:
-            manual.append(key)
-            continue
-        if target.exists() and not args.force:
-            checked.append((key, f"present ({target.stat().st_size / 1e6:.1f} MB)"))
-            continue
-        if args.check_only:
-            checked.append((key, f"would fetch {source.url}"))
-            continue
-        checked.append((key, f"fetch {source.url} -> {target} (not performed by this tool)"))
+    # Downloading is opt-in. `fetch-sources` with no flags is a status command, and the
+    # automatable set is ~418 MB; nobody should start that by asking what is present.
+    download = bool(args.download) and not args.check_only
+    if args.download and args.check_only:
+        print("--check-only overrides --download; reporting only.", file=sys.stderr)
 
-    print("Automatable sources:")
-    for key, status in checked:
-        print(f"  {key:26s} {status}")
+    if download:
+        need = disk_space_needed(keys)
+        print(f"Downloading to {root} (about {need / 1e6:.0f} MB for the automatable set).\n")
 
+    results = fetch_sources(keys, root, download=download, force=args.force)
+    print("Automatable sources:" if not download else "Fetch results:")
+    print(format_results(results))
+
+    manual = [r for r in results if r.status == "skipped"]
     if manual:
-        print("\nManual sources (download form or release picker; cannot be fetched unattended):")
-        for key in manual:
-            source = SOURCES[key]
-            print(f"\n  {key} -> {root / source.filename}")
+        print("\nManual sources (download form or release picker; not fetchable unattended):")
+        for result in manual:
+            source = SOURCES[result.key]
+            print(f"\n  {result.key} -> {root / source.filename}")
             print(f"    purpose: {source.purpose}")
             if source.notes:
                 print(f"    notes:   {source.notes}")
 
-    print(
-        "\nNOTE: no URL in this registry is marked verified. Confirm each before relying "
-        "on it, and record the resolved URL, release name and SHA-256 in "
-        f"{root / 'MANIFEST.json'} so the strata table traces to exact input bytes."
-    )
+    written = [r for r in results if r.ok and r.sha256]
+    if written:
+        path = write_manifest(written, root)
+        print(f"\nRecorded {len(written)} file(s) with their SHA-256 in {path}.")
+
+    failed = [r for r in results if r.status == "failed"]
+    if failed:
+        print(f"\n{len(failed)} source(s) FAILED:", file=sys.stderr)
+        for result in failed:
+            print(f"  {result.key}: {result.detail}", file=sys.stderr)
+        return 1
+
+    if not download:
+        absent = [r for r in results if r.status == "would-fetch"]
+        if absent:
+            print(
+                f"\n{len(absent)} automatable source(s) are absent. Re-run with --download "
+                "to fetch them. Nothing was transferred by this command."
+            )
+
+    stale = [r for r in results if r.size_ok is False]
+    if stale:
+        print(
+            "\nWARNING: size mismatch against the registry for: "
+            f"{[r.key for r in stale]}. Treat these as a different release until checked.",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -640,8 +665,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("fetch-sources", help="report/fetch the strata source files")
     p.add_argument("--root", default="data/strata")
-    p.add_argument("--check-only", action="store_true")
-    p.add_argument("--force", action="store_true")
+    p.add_argument(
+        "--download",
+        action="store_true",
+        help="actually transfer the files (~418 MB). Without this, reports only.",
+    )
+    p.add_argument("--check-only", action="store_true", help="report only; overrides --download")
+    p.add_argument("--force", action="store_true", help="re-download files already present")
+    p.add_argument(
+        "--sources",
+        nargs="+",
+        metavar="KEY",
+        help="limit to these source keys (default: all)",
+    )
     p.add_argument("--all", action="store_true", help="accepted for Makefile compatibility")
     p.set_defaults(func=cmd_fetch_sources)
 
