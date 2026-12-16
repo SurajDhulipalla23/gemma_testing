@@ -456,3 +456,67 @@ class TestCLI:
         assert main(["fetch-sources", "--root", str(tmp_path), "--download", "--check-only"]) == 0
         assert not list(tmp_path.iterdir())
         assert "overrides" in capsys.readouterr().err
+
+
+class TestStrataInputsConsumeWhatIsOnDisk:
+    """Every source file present must actually reach the table.
+
+    `gene_effect` shipped for weeks as a column that was emitted for every gene and
+    populated for none: the field, the parser and its tests all existed, but nothing
+    joined them up. The adjusted regression lists essentiality as a covariate
+    (PROJECT_SPEC.md 4.3), so an all-null column means the "adjusted" LDS is not
+    adjusted for it -- and nothing downstream complains, because a column of NaN is
+    indistinguishable from a covariate with no signal.
+    """
+
+    @staticmethod
+    def _root(tmp_path):
+        root = tmp_path / "strata"
+        root.mkdir()
+        (root / "hgnc_complete_set.txt").write_text(
+            "hgnc_id\tsymbol\tstatus\tlocus_group\tentrez_id\tuniprot_ids\talias_symbol\t"
+            "prev_symbol\tgene_group\n"
+            "HGNC:1\tTP53\tApproved\tprotein-coding gene\t7157\tP04637\t\t\t\n"
+            "HGNC:2\tMYC\tApproved\tprotein-coding gene\t4609\tP01106\t\t\t\n"
+        )
+        return root
+
+    @staticmethod
+    def _inputs(tmp_path, root):
+        from types import SimpleNamespace
+
+        from litdepth.cli import _load_strata_inputs
+
+        config_path = tmp_path / "c.yaml"
+        config_path.write_text(f"strata:\n  root: {root}\n  protein_coding_only: true\n")
+        args = SimpleNamespace(protein_coding_only=False, out=None)
+        return _load_strata_inputs(load_config(config_path), args)
+
+    def test_gene_effect_is_loaded_when_the_depmap_matrix_is_present(self, tmp_path):
+        root = self._root(tmp_path)
+        # The real 24Q2 header starts with an EMPTY cell, not "ModelID".
+        (root / "CRISPRGeneEffect.csv").write_text(
+            ",TP53 (7157),MYC (4609)\nACH-000001,-0.10,-1.50\nACH-000002,-0.30,-1.70\n"
+        )
+        inputs = self._inputs(tmp_path, root)
+        assert inputs.gene_effect, "gene_effect column would be emitted empty"
+        assert inputs.gene_effect["TP53"] == pytest.approx(-0.20)
+        assert inputs.gene_effect["MYC"] == pytest.approx(-1.60)
+
+    def test_common_essentials_are_loaded_when_present(self, tmp_path):
+        root = self._root(tmp_path)
+        (root / "CRISPRInferredCommonEssentials.csv").write_text("Essentials\nMYC (4609)\n")
+        assert self._inputs(tmp_path, root).common_essential == {"MYC"}
+
+    def test_tdl_is_loaded_when_present(self, tmp_path):
+        root = self._root(tmp_path)
+        (root / "pharos_targets.tsv").write_text("symbol\ttdl\nTP53\tTchem\nMYC\tTbio\n")
+        assert self._inputs(tmp_path, root).tdl == {"TP53": "Tchem", "MYC": "Tbio"}
+
+    def test_absent_sources_leave_their_fields_empty_rather_than_failing(self, tmp_path):
+        """HGNC alone must still build: missing axes are reported, not fatal."""
+        inputs = self._inputs(tmp_path, self._root(tmp_path))
+        assert not inputs.gene_effect
+        assert not inputs.common_essential
+        assert not inputs.tdl
+        assert set(inputs.symbols) == {"TP53", "MYC"}

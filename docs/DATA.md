@@ -3,8 +3,8 @@
 Nothing in `data/` or `weights/` is committed. This file says what goes there, where it
 comes from, and what has to be recorded about it.
 
-**The eight automatable sources are downloaded and checksummed** (2026-12-16). The
-remaining three are manual and still unverified leads — see §"Manual sources" below.
+**The ten automatable sources are downloaded and checksummed** (2026-12-16). Only
+WikiCrow is still manual, and it remains an unverified lead — see §"Manual sources" below.
 
 ## What is on disk, and how to check yours matches
 
@@ -26,8 +26,11 @@ cd data/strata && shasum -a 256 -c ../../docs/strata_sources.sha256
 | `string_info` | `9606.protein.info.v12.0.txt.gz` | 1,970,090 | `144de4b0d98c6a7dfde6ddc2591cf88657f27b989eadff4f501450c3ed1f0f1c` |
 | `string_links` | `9606.protein.links.v12.0.txt.gz` | 83,164,437 | `3e22f32572211aa341d5b4bd08d30c32e693e294603202120936872f87719d4f` |
 | `pharos_tdl_uniprot` | `PharosTCRD_UniProt_Mapping.tsv` | 398,370 | `fc10c99fa0ae357b7bb59d0acfee8954763bb4d8031fd9be4efd30e4ccbd0555` |
+| `depmap_gene_effect` | `CRISPRGeneEffect.csv` | 419,330,454 | `d155149181308f8e16b6a4677cde3e5af1ddef68ada1947486ae8c0bcb231452` |
+| `depmap_common_essentials` | `CRISPRInferredCommonEssentials.csv` | 27,964 | `64e3aa4b355b8cc6165cce53a6471862b60046296b98adf8b91a50150667bcf8` |
 
-Total 438 MB.
+Total 858 MB. Regenerate this table with `make digests` after a fetch; a test fails if
+it drifts from the registry.
 
 `pharos_tdl_uniprot` is TCRD **v6.13.4 (2022-09-08)** and is keyed by UniProt accession;
 `make fetch-pharos` joins it to HGNC symbols and writes `pharos_targets.tsv`, which is
@@ -74,7 +77,10 @@ Three of these sources change in ways that move the numbers:
   date is the primary literature-depth axis, an unpinned release makes the depth
   measurement unreproducible.
 - **DepMap** gene-effect scores shift between quarterly releases. Do not mix the
-  gene-effect matrix and the common-essentials list across releases.
+  gene-effect matrix and the common-essentials list across releases. Both are pinned to
+  **24Q2 Public** via figshare+ article 25880521 (`doi:10.25452/figshare.plus.25880521.v1`),
+  which is one article, so the pair cannot drift apart. `depmap.org/portal` itself serves
+  a bot-verification interstitial to automated clients and has no stable per-file URL.
 - **STRING** scores change between versions; v12.0 is what the registry points at.
 
 Record the resolved URL, the release name and the SHA-256 of every file in

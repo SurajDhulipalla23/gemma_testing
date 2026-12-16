@@ -1,6 +1,6 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-16 (fourth revision: TDL landed, so the strata table is complete).
+Last updated: 2026-12-16 (fifth revision: DepMap essentiality landed; only WikiCrow is outstanding).
 
 The short version: **the harness is complete and tested; no real-model number has been
 produced.** Everything below Phase 0 is wired, configured and exercised on synthetic
@@ -84,9 +84,22 @@ median publication count falls monotonically across the levels (Tclin 238, Tchem
 Tbio 71, Tdark 14). TDL is pinned at TCRD v6.13.4 (2022-09-08) rather than taken from the
 live API, which cannot be pinned and fails unsafely; see `prereg/deviations.md` §18.
 
-DepMap essentiality — a confounder in the adjusted regression, not a depth axis — is
-still a manual download, and WikiCrow stays unavailable. Neither blocks the headline
-figure.
+**DepMap essentiality is in too**, pinned to 24Q2 Public: `gene_effect` covers 94.1% of
+protein-coding genes and `common_essential` flags 2,004. It is a confounder in the
+adjusted regression (§4.3) rather than a depth axis. It validates against known biology —
+`RAN` −3.92, `RPL13A` −1.91, `TP53` **+0.36** (knocking out a tumour suppressor helps
+growth), common-essential genes averaging −1.04 against −0.04 for the rest.
+
+Worth knowing: that column was emitted for every gene and populated for none until
+2026-12-16. The field, the parser and its tests all existed; nothing joined them up, so
+the "adjusted" LDS would not have been adjusted for essentiality and nothing downstream
+could have told — an all-NaN covariate looks exactly like one with no signal
+(`prereg/deviations.md` §19b).
+
+**WikiCrow is now the only outstanding source**, and it stays unavailable: only the
+240-article preview is confirmable, not the full ~20k set. Axis 5 is reported as
+unavailable rather than imputed, which is what the spec requires. Nothing blocks the
+headline figure.
 
 Three things turned up on the first real build and are worth knowing before reading the
 table — all recorded in `prereg/deviations.md` §14–17:

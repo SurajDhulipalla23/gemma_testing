@@ -112,27 +112,38 @@ SOURCES: dict[str, Source] = {
     ),
     "depmap_gene_effect": Source(
         key="depmap_gene_effect",
+        verified=True,
+        verified_on="2026-12-16",
+        size_bytes=419330454,
         filename="CRISPRGeneEffect.csv",
-        url=None,
+        url="https://ndownloader.figshare.com/files/46489063",
         purpose="Gene effect score (essentiality confounder).",
-        manual=True,
         required_for=("confounder:essentiality",),
         notes=(
-            "Download from https://depmap.org/portal/data_page/ for a pinned release "
-            "(e.g. 24Q2). Record the release name in the manifest: gene effect scores "
-            "shift between releases. Checked 2026-12-15: the portal page resolves (200), "
-            "but the file links are issued per release behind the picker, so there is no "
-            "stable direct URL to record here."
+            "DepMap 24Q2 Public, via figshare+ article 25880521, "
+            "doi:10.25452/figshare.plus.25880521.v1, published 2024-05-23. The URL is "
+            "the per-file-version figshare downloader, which is stable; "
+            "depmap.org/portal serves a bot-verification interstitial to automated "
+            "clients and issues file links per release behind a picker, so it has no "
+            "URL to record. 24Q2 is the release this registry already named. Gene "
+            "effect scores shift between releases: do not mix this with a "
+            "common-essentials list from another one."
         ),
     ),
     "depmap_common_essentials": Source(
         key="depmap_common_essentials",
+        verified=True,
+        verified_on="2026-12-16",
+        size_bytes=27964,
         filename="CRISPRInferredCommonEssentials.csv",
-        url=None,
+        url="https://ndownloader.figshare.com/files/46489597",
         purpose="Common-essential flag (essentiality stratum).",
-        manual=True,
         required_for=("confounder:essentiality",),
-        notes="Same DepMap release as the gene effect matrix. Do not mix releases.",
+        notes=(
+            "Same DepMap release as the gene effect matrix (24Q2 Public, figshare+ "
+            "article 25880521). Do not mix releases. 2,023 genes, one per line, "
+            "formatted 'SYMBOL (entrez)' under an 'Essentials' header."
+        ),
     ),
     "pharos_tdl_uniprot": Source(
         key="pharos_tdl_uniprot",

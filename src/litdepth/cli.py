@@ -219,6 +219,7 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
         StrataInputs,
         describe_sentences,
         first_experimental_annotation_year,
+        gene_effect_scores,
         go_slim_categories,
         load_common_essentials,
         load_entrez_symbol_map,
@@ -285,6 +286,17 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
     essentials = present("depmap_common_essentials")
     if essentials is not None:
         kwargs["common_essential"] = load_common_essentials(essentials)
+
+    # The essentiality *confounder* the adjusted regression needs (PROJECT_SPEC.md
+    # §4.3), as distinct from the common-essential flag above. Without this the
+    # gene_effect column is emitted empty for every gene and the "adjusted" LDS is
+    # not adjusted for essentiality at all.
+    effect = present("depmap_gene_effect")
+    if effect is not None:
+        # No cell_lines: Phase 1 is dataset-independent, so this is the cross-line
+        # mean. A per-dataset score belongs to the join downstream, not here.
+        cell_lines = config.get_path("strata.depmap_cell_lines", None) or None
+        kwargs["gene_effect"] = gene_effect_scores(effect, genes=symbols, cell_lines=cell_lines)
 
     links, info = present("string_links"), present("string_info")
     if links is not None and info is not None:

@@ -472,3 +472,63 @@ warnings, nothing unavailable. TDL covers 98.5% of protein-coding genes and yiel
 `Tdark` genes. Median publication count falls monotonically across the levels (Tclin 238,
 Tchem 162, Tbio 71, Tdark 14), `EGFR` and `KRAS` resolve to `Tclin`, and `TP53` to
 `Tchem` — correct, it is a famously undrugged target.
+
+---
+
+## 19. DepMap essentiality: a pinned release, and a confounder that was never loaded
+
+**Date:** 2026-12-16
+
+### 19a. The source
+
+`depmap.org/portal` serves a **bot-verification interstitial** to automated clients, and
+its file links are issued per release behind a picker, so it has no URL to record — which
+is why both DepMap entries were marked manual. DepMap also publishes every release on
+figshare+ with a DOI, and those per-file URLs are stable and hashable.
+
+Both files now come from **DepMap 24Q2 Public**, figshare+ article 25880521,
+`doi:10.25452/figshare.plus.25880521.v1`, published 2024-05-23 — the release this
+registry already named as the example. They are a matched pair from one article, which
+is what "do not mix releases" requires, and the fetcher hashes both into the manifest.
+
+### 19b. The gene-effect confounder was emitted for every gene and populated for none
+
+Found while wiring the above, not by a failing test.
+
+`StrataInputs.gene_effect` existed. `gene_effect_scores()` existed, streamed the matrix
+row-wise, and had its own passing tests. The `gene_effect` column was emitted in every
+strata table ever built. `CuratedFeatureModel.DEFAULT_COLUMNS` listed it as a feature.
+**Nothing ever joined them up:** `_load_strata_inputs` read the common-essentials list and
+never read the gene-effect matrix, so the column was null for all 19,301 genes.
+
+This matters because §4.3 adjusts the LDS for **effect size, baseline expression and
+essentiality**. With an all-null column the adjustment silently drops to two covariates,
+and the headline slope would have been reported as "adjusted for essentiality" when it
+was not. Essentiality is exactly the confounder most likely to be doing real work here:
+essential genes are both better studied *and* easier to predict, so leaving it out biases
+the slope in the direction the project exists to measure.
+
+Nothing downstream could have caught it. A covariate of all-NaN is indistinguishable from
+a covariate with no signal: `statsmodels` drops it, the fit converges, the diagnostics
+look healthy. The two parsers had good unit tests; what was missing was any test that
+the pipeline *consumes what is on disk*.
+
+**Change:** `_load_strata_inputs` loads the gene-effect matrix when present, as the
+cross-line mean (Phase 1 is dataset-independent; a per-cell-line score belongs to the
+downstream join, and `strata.depmap_cell_lines` can narrow it). `TestStrataInputsConsume`
+asserts for gene effect, common essentials and TDL that a file on disk reaches the
+inputs — the class of check that was missing, not just the instance.
+
+### 19c. What the data says
+
+`gene_effect` covers **94.1%** of protein-coding genes (18,166). The missing 5.9% are
+1,135 genes DepMap's library does not screen — `POLR2A` among them, which is absent from
+the 24Q2 matrix although `POLR2B`–`POLR2F` are present. That is a gap in DepMap, not a
+join failure, and it is left null rather than imputed.
+
+The column validates against known biology: `RAN` −3.92 and `RPL13A` −1.91 (strongly
+essential), an olfactory receptor at +0.06 (not essential), and **`TP53` at +0.36** —
+positive, because knocking out a tumour suppressor *helps* growth. Genes on the
+common-essential list average −1.04 against −0.04 for the rest.
+
+`common_essential` is 2,004 genes, from the matched 24Q2 list.
