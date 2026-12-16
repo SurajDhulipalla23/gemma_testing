@@ -372,3 +372,49 @@ def test_module_does_not_reach_the_network_by_default(tmp_path, monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", explode)
     results = fetch_sources(None, Path(tmp_path))
     assert results
+
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+class TestCommittedDigests:
+    """docs/strata_sources.sha256 is the only committed record of the bytes used.
+
+    data/ is gitignored, so if this file drifts from the registry it is the
+    published strata table that loses its provenance, silently.
+    """
+
+    @staticmethod
+    def _entries():
+        path = REPO_ROOT / "docs" / "strata_sources.sha256"
+        out = {}
+        for line in path.read_text().splitlines():
+            if line.strip():
+                digest, _, filename = line.partition("  ")
+                out[filename] = digest
+        return out
+
+    def test_the_digest_file_exists_and_parses(self):
+        entries = self._entries()
+        assert entries, "no digests recorded"
+        for filename, digest in entries.items():
+            assert len(digest) == 64, f"{filename}: not a sha256"
+            assert set(digest) <= set("0123456789abcdef"), f"{filename}: not lowercase hex"
+
+    def test_every_digest_names_a_registered_automatable_source(self):
+        from litdepth.strata.sources import SOURCES
+
+        registered = {s.filename for s in SOURCES.values() if s.url}
+        unknown = set(self._entries()) - registered
+        assert not unknown, f"digests for files no source produces: {sorted(unknown)}"
+
+    def test_every_automatable_source_has_a_digest(self):
+        """Fetch a new source without recording its digest and this fails."""
+        from litdepth.strata.sources import SOURCES
+
+        recorded = set(self._entries())
+        missing = {s.filename for s in SOURCES.values() if s.url} - recorded
+        assert not missing, (
+            f"automatable sources with no committed digest: {sorted(missing)}. "
+            "Add them to docs/strata_sources.sha256 from data/strata/MANIFEST.json."
+        )

@@ -1,6 +1,6 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-15 (second revision: source verification and the decoder-name correction).
+Last updated: 2026-12-16 (third revision: the strata sources are downloaded and Phase 1 has run).
 
 The short version: **the harness is complete and tested; no real-model number has been
 produced.** Everything below Phase 0 is wired, configured and exercised on synthetic
@@ -14,7 +14,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | Partly | the preamble file |
-| 1 | `litdepth strata` | Partly | running `make fetch-sources` (~418 MB), then DepMap + Pharos by hand |
+| 1 | `litdepth strata` | **Yes, partial** | Pharos TDL + DepMap by hand (4 of 5 axes built) |
 | 0 | `litdepth reproduce` | No | weights, GPU, datasets, decoder captures |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
@@ -60,17 +60,42 @@ The builder, the parsers and the sanity checks are complete and tested on fixtur
 TDL, DepMap gene effect, STRING degree, knowledge-sentence length. What is missing is the
 input files — see [DATA.md](DATA.md).
 
-**The fetcher now actually fetches.** `make sources` reports what is present without
-transferring anything; `make fetch-sources` downloads the seven automatable sources
-(~418 MB), hashing each into `data/strata/MANIFEST.json` and refusing any file whose size
-has drifted more than 25% from the registry's recorded value. Downloading is opt-in
-precisely so a status check cannot start a 418 MB transfer.
+**The sources are downloaded and the table is built.** `make sources` reports what is
+present without transferring anything; `make fetch-sources` downloads the seven
+automatable sources, hashing each into `data/strata/MANIFEST.json` and refusing any file
+whose size has drifted more than 25% from the registry's recorded value. All seven are on
+disk (438 MB, seven SHA-256 digests; two re-verified independently with `shasum`, all five
+archives pass `gzip -t`).
 
-Once that runs, Phase 1 can build the primary axis (first experimental GO annotation
-year), publication count, description availability and length, and STRING hub degree.
-**TDL and DepMap essentiality will still be missing**, since both are manual, and
-WikiCrow is unavailable — so the first strata table will be partial, and the TDL stratum
-that the spec wants in the headline figure (§4.1 axis 3) is the gap that matters most.
+`make strata` produces the published table: **19,301 protein-coding genes, 24 columns**,
+in `artifacts/strata_table/`, committed as the citable artifact §4 asks for.
+
+| Axis | Coverage | Source |
+|------|----------|--------|
+| `depth_year` (primary) | 84.5% | GOA human GAF |
+| `log_pub_count` | 99.6% | `gene2pubmed` |
+| `kg_sentence_chars` | 98.9% | the model's own `kg_sentences.json` |
+| `string_degree` | 81.0% | STRING v12, score ≥ 700 |
+| `tdl_rank` | **unavailable** | Pharos — manual export |
+
+The table is **partial by one axis**, and it is the one that matters most: `Tdark` is the
+spec's operational definition of literature-thin and the shading of the headline figure
+(§4.1 axis 3). DepMap essentiality (a confounder, not an axis) is likewise still manual,
+and WikiCrow stays unavailable.
+
+Three things turned up on the first real build and are worth knowing before reading the
+table — all recorded in `prereg/deviations.md` §14–17:
+
+* **The analysis universe is protein-coding genes.** Over all 45,633 HGNC entries the
+  primary axis covers 36.1% and the build fails its own gate; the 26,332 pseudogenes and
+  ncRNAs are not perturbation candidates and cannot carry an experimental annotation.
+* **`literature_depth` is deep-upward, always.** `depth_year` and `tdl_rank` rise as a
+  gene gets *thinner*, so they are negated into that column. Reading a raw axis as depth
+  inverts the sign of the headline metric and swaps the rich/thin strata.
+* **`depth_year` is a curation date, not a discovery date.** TP53's first experimental
+  annotation is dated 2004. The axis is sound *ordinally* — median publications fall
+  monotonically across it, and TP53 lands in the deepest 6% — but it is left-censored in
+  the literature-rich tail and contaminated by re-dating at the recent end.
 
 ## What each blocked phase needs
 
