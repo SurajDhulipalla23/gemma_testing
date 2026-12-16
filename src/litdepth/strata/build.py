@@ -35,7 +35,7 @@ whichever axis is primary. ``DEPTH_AXIS_ORIENTATION`` records the sign per axis 
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -136,7 +136,16 @@ def build_strata_table(
             "is_tdark": [tdl_is_thin(v) for v in tdl_values],
             # -- axis 4: description availability and length
             "has_kg_sentence": [s in inputs.kg_sentences for s in symbols],
-            "kg_sentence_chars": [len(inputs.kg_sentences.get(s, "")) for s in symbols],
+            # NaN, not 0, where there is no description: a gene with no entry has no
+            # value on a description-*length* axis, and 0 is an imputation the spec
+            # forbids (4.1 axis 4). It also matters downstream -- CuratedFeatureModel
+            # mean-imputes NaN and raises a missing-value indicator, so a 0 here would
+            # enter the model as a genuine zero-length description with no flag, and
+            # the 213 genes with no description are the sharpest test case in the
+            # project. `has_kg_sentence` carries availability.
+            "kg_sentence_chars": [
+                len(inputs.kg_sentences[s]) if s in inputs.kg_sentences else np.nan for s in symbols
+            ],
             "kg_sentence_tokens": col(inputs.kg_sentence_tokens),
             "has_gene_info_description": [s in inputs.gene_info_description for s in symbols],
             # -- axis 5: reference-corpus presence
@@ -204,10 +213,20 @@ class SanityReport:
     correlations: dict[str, float] = field(default_factory=dict)
     spot_checks: dict[str, dict[str, Any]] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
+    #: Axes whose source was never loaded. Reported, never imputed, and not a
+    #: warning: a manual download that has not happened is a known state of the
+    #: pipeline, not a defect in the table. An axis that *was* loaded and still
+    #: came back empty is a parse failure and does warn.
+    unavailable: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
         return not self.warnings
+
+    @property
+    def complete(self) -> bool:
+        """True when nothing is missing. ``ok`` can hold while this does not."""
+        return self.ok and not self.unavailable
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -216,7 +235,9 @@ class SanityReport:
             "correlations": self.correlations,
             "spot_checks": self.spot_checks,
             "warnings": self.warnings,
+            "unavailable": self.unavailable,
             "ok": self.ok,
+            "complete": self.complete,
         }
 
 
@@ -227,8 +248,20 @@ def sanity_check_strata(
     thin_pattern: str = r"^C\d+ORF\d+$",
     min_coverage: float = 0.5,
     collinearity_threshold: float = 0.95,
+    loaded_axes: Collection[str] | None = None,
 ) -> SanityReport:
-    """Check axis coverage, pairwise correlation and the intuition spot-checks."""
+    """Check axis coverage, pairwise correlation and the intuition spot-checks.
+
+    Parameters
+    ----------
+    loaded_axes
+        Axes whose source file was actually read. An axis outside this set is
+        recorded as *unavailable* rather than warned about, so a manual download
+        that has not happened does not read as a broken table -- while an axis
+        inside it that is nonetheless empty warns loudly, because that is a parse
+        failure wearing the same 0% coverage. Pass ``None`` to treat every axis as
+        loaded, which is the conservative default.
+    """
     import re
 
     import numpy as np
@@ -241,7 +274,17 @@ def sanity_check_strata(
     for axis in present:
         coverage = float(df[axis].notna().mean())
         report.coverage[axis] = round(coverage, 4)
-        if coverage < min_coverage:
+        was_loaded = loaded_axes is None or axis in loaded_axes
+
+        if not was_loaded:
+            report.unavailable.append(axis)
+            continue
+        if coverage == 0.0:
+            report.warnings.append(
+                f"axis {axis!r} was loaded but is empty for every gene; this is a parse "
+                "failure, not a missing source"
+            )
+        elif coverage < min_coverage:
             report.warnings.append(
                 f"axis {axis!r} covers only {coverage:.1%} of genes (< {min_coverage:.0%})"
             )

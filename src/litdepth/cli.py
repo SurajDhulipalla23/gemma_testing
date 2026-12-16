@@ -173,7 +173,18 @@ def cmd_strata(args: argparse.Namespace) -> int:
     df = build_strata_table(
         inputs, primary_axis=config.get_path("strata.primary_axis", "depth_year")
     )
-    report = sanity_check_strata(df)
+    # Which axes had a source file to read. An axis missing from this set is
+    # reported as unavailable rather than as a coverage failure (build.py).
+    loaded_axes = {
+        "depth_year": bool(inputs.first_annotation_year),
+        "log_pub_count": bool(inputs.pub_count),
+        "tdl_rank": bool(inputs.tdl),
+        "kg_sentence_chars": bool(inputs.kg_sentences),
+        "string_degree": bool(inputs.string_degree),
+    }
+    report = sanity_check_strata(
+        df, loaded_axes={axis for axis, loaded in loaded_axes.items() if loaded}
+    )
 
     out_dir = (
         Path(args.out or config.get_path("output.artifacts_dir", "artifacts")) / "strata_table"
@@ -191,6 +202,13 @@ def cmd_strata(args: argparse.Namespace) -> int:
     print(f"  sanity ok: {report.ok}")
     for warning in report.warnings:
         print(f"  WARNING: {warning}")
+    for axis in report.unavailable:
+        print(f"  unavailable: axis {axis!r} -- source not downloaded, reported as absent")
+    if report.unavailable:
+        print(
+            f"  the table is partial: {len(report.unavailable)} axis/axes unavailable. "
+            "`litdepth fetch-sources` lists what is still manual."
+        )
     return 0 if report.ok else 2
 
 

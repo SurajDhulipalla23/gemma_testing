@@ -538,3 +538,105 @@ class TestDepthAxisOrientation:
                 build_strata_table(inputs, primary_axis="n_experimental_annotations")
         finally:
             DEPTH_AXIS_ORIENTATION["n_experimental_annotations"] = saved
+
+
+class TestUnavailableVersusEmpty:
+    """A source nobody downloaded and a source that failed to parse both show 0%.
+
+    Treating them alike is what made `make strata` exit non-zero on the known
+    Pharos gap, which trains people to ignore the gate. They are separated.
+    """
+
+    @staticmethod
+    def _table(n=40, **kwargs):
+        symbols = [f"GENE{i}" for i in range(n)]
+        return build_strata_table(
+            StrataInputs(
+                symbols=symbols,
+                first_annotation_year={s: 2000 + i % 20 for i, s in enumerate(symbols)},
+                pub_count={s: i for i, s in enumerate(symbols)},
+                **kwargs,
+            ),
+            primary_axis="depth_year",
+        )
+
+    def test_an_unloaded_axis_is_unavailable_not_a_warning(self):
+        report = sanity_check_strata(self._table(), loaded_axes={"depth_year", "log_pub_count"})
+        assert "tdl_rank" in report.unavailable
+        assert not any("tdl_rank" in w for w in report.warnings)
+        # Not `report.ok`: the synthetic symbols trip the unrelated C#orf# spot-check
+        # warning. The claim here is narrower -- no *coverage* warning for this axis.
+        assert not any("covers only" in w or "parse failure" in w for w in report.warnings)
+        assert not report.complete, "but the table is still not complete"
+
+    def test_a_loaded_but_empty_axis_warns_as_a_parse_failure(self):
+        """The case that must not be swallowed by the fix above."""
+        report = sanity_check_strata(
+            self._table(), loaded_axes={"depth_year", "log_pub_count", "tdl_rank"}
+        )
+        assert "tdl_rank" not in report.unavailable
+        assert any("parse failure" in w and "tdl_rank" in w for w in report.warnings)
+        assert not report.ok
+
+    def test_default_treats_every_axis_as_loaded(self):
+        """Conservative default: silence requires an explicit claim about sources."""
+        report = sanity_check_strata(self._table())
+        assert report.unavailable == []
+        assert any("tdl_rank" in w for w in report.warnings)
+
+    def test_a_partially_covered_axis_still_warns_on_coverage(self):
+        symbols = [f"GENE{i}" for i in range(40)]
+        df = build_strata_table(
+            StrataInputs(
+                symbols=symbols,
+                first_annotation_year={s: 2000 for s in symbols[:4]},  # 10% coverage
+                pub_count={s: i for i, s in enumerate(symbols)},
+            ),
+            primary_axis="depth_year",
+        )
+        report = sanity_check_strata(df, loaded_axes={"depth_year", "log_pub_count"})
+        assert any("covers only" in w and "depth_year" in w for w in report.warnings)
+        assert "depth_year" not in report.unavailable
+
+    def test_report_serialises_both_fields(self):
+        payload = sanity_check_strata(self._table(), loaded_axes={"depth_year"}).to_dict()
+        assert "unavailable" in payload and "complete" in payload
+        assert payload["complete"] is False
+
+
+class TestDescriptionAvailabilityIsNotImputed:
+    """No description is not a zero-length description (PROJECT_SPEC.md 4.1 axis 4)."""
+
+    def test_absent_description_is_nan_not_zero(self):
+        df = build_strata_table(
+            StrataInputs(symbols=["HAS", "LACKS"], kg_sentences={"HAS": "abc"}),
+            primary_axis="log_pub_count",
+        ).set_index("symbol")
+        assert df.loc["HAS", "kg_sentence_chars"] == 3
+        assert np.isnan(df.loc["LACKS", "kg_sentence_chars"])
+        assert bool(df.loc["HAS", "has_kg_sentence"]) is True
+        assert bool(df.loc["LACKS", "has_kg_sentence"]) is False
+
+    def test_an_empty_description_is_zero_length_not_absent(self):
+        """The distinction the NaN exists to preserve, from the other side."""
+        df = build_strata_table(
+            StrataInputs(symbols=["EMPTY"], kg_sentences={"EMPTY": ""}),
+            primary_axis="log_pub_count",
+        ).set_index("symbol")
+        assert df.loc["EMPTY", "kg_sentence_chars"] == 0
+        assert bool(df.loc["EMPTY", "has_kg_sentence"]) is True
+
+    def test_coverage_now_reflects_availability(self):
+        """Previously 100%: len("") == 0 is a number, so notna() was always true."""
+        symbols = [f"G{i}" for i in range(10)]
+        df = build_strata_table(
+            StrataInputs(
+                symbols=symbols,
+                kg_sentences={s: "abc" for s in symbols[:6]},
+                pub_count={s: i for i, s in enumerate(symbols)},
+                first_annotation_year={s: 2000 + i for i, s in enumerate(symbols)},
+            ),
+            primary_axis="depth_year",
+        )
+        report = sanity_check_strata(df, loaded_axes={"depth_year", "log_pub_count"})
+        assert report.coverage["kg_sentence_chars"] == 0.6

@@ -378,3 +378,42 @@ table rather than discovered in review.
 **Open question for the researcher:** whether to add a sensitivity analysis excluding
 genes whose two depth axes disagree sharply (recent `depth_year`, high `pub_count`).
 This would need to be preregistered before any model is run, not added afterwards.
+
+---
+
+## 17. Two 0% coverage figures that meant different things, and one 100% that was false
+
+**Date:** 2026-12-16
+
+Both found while reading the first real Phase 1 report rather than from a failing test.
+
+**17a. A missing source and a parse failure both read as 0% coverage.** `make strata`
+exited non-zero on `tdl_rank` at 0% — correct in form but wrong in substance: Pharos is a
+known manual download (§6 of `DATA.md`), not a defect in the table. Treating the two
+alike makes the Phase 1 gate fail on a documented gap, which trains the reader to ignore
+it, and it is the gate that is supposed to catch a genuinely broken axis. The spec
+already draws this distinction for WikiCrow ("reported as unavailable, never imputed").
+
+*Change:* `sanity_check_strata` takes `loaded_axes`; an axis whose source was never read
+is recorded in `report.unavailable` and does not warn, while an axis that **was** read and
+is still empty warns explicitly as a parse failure. `SanityReport.ok` keeps its meaning
+(nothing is broken) and a new `complete` property says whether anything is missing. The
+default remains conservative: with no `loaded_axes`, every axis counts as loaded.
+
+**17b. `kg_sentence_chars` reported 100% coverage; the true figure is 98.9%.** The column
+was built as `len(kg_sentences.get(symbol, ""))`, so a gene with no description got `0` —
+a number, so `notna()` was true and coverage read as complete. 213 protein-coding genes
+have no entry in the model's own `kg_sentences.json` (19,088 of 19,301 covered).
+
+Those 213 genes are the sharpest test case in the project: axis 4 *is* description
+availability, and arm 2 (description removed) is only distinguishable from the status quo
+for genes that have one. The metric was concealing exactly the subgroup the experiment
+turns on.
+
+It also reached the model. `CuratedFeatureModel` mean-imputes missing features and raises
+an accompanying indicator column so that "no data" stays a distinguishable state — a `0`
+defeats that, entering as a genuine zero-length description with no flag.
+
+*Change:* `kg_sentence_chars` is `NaN` where the gene has no entry, and `0` only for an
+entry that is present and empty — a distinction the tests now state from both sides.
+`has_kg_sentence` continues to carry availability.
