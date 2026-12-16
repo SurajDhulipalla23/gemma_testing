@@ -3,8 +3,8 @@
 Nothing in `data/` or `weights/` is committed. This file says what goes there, where it
 comes from, and what has to be recorded about it.
 
-**The seven automatable sources are downloaded and checksummed** (2026-12-16). The
-remaining four are manual and still unverified leads — see §"Manual sources" below.
+**The eight automatable sources are downloaded and checksummed** (2026-12-16). The
+remaining three are manual and still unverified leads — see §"Manual sources" below.
 
 ## What is on disk, and how to check yours matches
 
@@ -25,8 +25,15 @@ cd data/strata && shasum -a 256 -c ../../docs/strata_sources.sha256
 | `kg_sentences` | `kg_sentences.json` | 30,786,275 | `789851c4a58e60f2affce93b10bcafddb6b30000aeba1f62714a02afd1e697d3` |
 | `string_info` | `9606.protein.info.v12.0.txt.gz` | 1,970,090 | `144de4b0d98c6a7dfde6ddc2591cf88657f27b989eadff4f501450c3ed1f0f1c` |
 | `string_links` | `9606.protein.links.v12.0.txt.gz` | 83,164,437 | `3e22f32572211aa341d5b4bd08d30c32e693e294603202120936872f87719d4f` |
+| `pharos_tdl_uniprot` | `PharosTCRD_UniProt_Mapping.tsv` | 398,370 | `fc10c99fa0ae357b7bb59d0acfee8954763bb4d8031fd9be4efd30e4ccbd0555` |
 
-Total 438 MB. Format-checked on download: all five archives pass `gzip -t`, HGNC parses
+Total 438 MB.
+
+`pharos_tdl_uniprot` is TCRD **v6.13.4 (2022-09-08)** and is keyed by UniProt accession;
+`make fetch-pharos` joins it to HGNC symbols and writes `pharos_targets.tsv`, which is
+what the builder reads. It is pinned rather than taken from the live Pharos API, which
+offers no release identifier — see `prereg/deviations.md` §18 for the four routes tried
+and why this one won. Format-checked on download: all five archives pass `gzip -t`, HGNC parses
 as a 45,634-row TSV, and `kg_sentences.json` holds 19,881 entries with none empty.
 
 **`goa_human` and `gene2pubmed` are `current/` URLs and will drift.** A digest mismatch on

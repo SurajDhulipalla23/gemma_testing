@@ -134,6 +134,29 @@ SOURCES: dict[str, Source] = {
         required_for=("confounder:essentiality",),
         notes="Same DepMap release as the gene effect matrix. Do not mix releases.",
     ),
+    "pharos_tdl_uniprot": Source(
+        key="pharos_tdl_uniprot",
+        verified=True,
+        verified_on="2026-12-16",
+        size_bytes=398370,
+        filename="PharosTCRD_UniProt_Mapping.tsv",
+        url="https://unmtid-dbs.net/download/TCRD/PharosTCRD_UniProt_Mapping.tsv",
+        purpose="Target Development Level per UniProt accession (headline stratum, axis 3).",
+        required_for=("axis:tdl",),
+        notes=(
+            "TCRD v6.13.4, release date 2022-09-08. 20,412 rows, one per Pharos "
+            "target, which is exactly the target count the live API reports. Keyed "
+            "by UniProt accession, so `scripts/fetch_pharos.py` joins it to HGNC "
+            "symbols (98.5% of protein-coding genes get a TDL) and writes "
+            "pharos_targets.tsv, which is what the strata builder reads. "
+            "Per-level counts differ from the live Pharos facets (Tdark 5,679 here "
+            "vs 5,501 live; Tbio 12,058 vs 12,303) because this is a pinned 2022 "
+            "release and genes have since moved out of Tdark as they were "
+            "characterised -- the totals agree exactly. A pinned, hashable release "
+            "is what PROJECT_SPEC.md asks for; the live GraphQL API offers no "
+            "release identifier and its record layer is frequently unavailable."
+        ),
+    ),
     "pharos_tdl": Source(
         key="pharos_tdl",
         filename="pharos_targets.tsv",
@@ -142,12 +165,17 @@ SOURCES: dict[str, Source] = {
         manual=True,
         required_for=("axis:tdl",),
         notes=(
-            "Export from https://pharos.nih.gov/targets (batch download) or query the "
-            "Pharos GraphQL API at https://pharos-api.ncats.io/graphql. Tdark is the "
+            "Derived, not downloaded: `make fetch-pharos` fetches "
+            "`pharos_tdl_uniprot` and joins it to HGNC symbols. Tdark is the "
             "operational definition of 'literature-thin' (PROJECT_SPEC.md §4.1). "
-            "Checked 2026-12-15: the web UI returns 403 to automated clients, so it "
-            "needs a browser; the GraphQL endpoint is up but rejects GET (400) and "
-            "requires a POST with a query body, which is why this stays manual."
+            "Routes rejected on 2026-12-16, recorded so they are not retried: "
+            "pharos.nih.gov/targets returns 403 to automated clients; the TCRD dump "
+            "its download link points at is 7.95 GB of MySQL for one column; and the "
+            "GraphQL API cannot be pinned (no release id, nothing to checksum) and "
+            "its record layer is frequently unavailable, failing with HTTP 200, "
+            "'targets': null and no errors key -- which a pager reads as end-of-data, "
+            "writing a truncated table that looks complete and, because results are "
+            "ordered, is 98% Tdark."
         ),
     ),
     "kg_sentences": Source(

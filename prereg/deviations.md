@@ -417,3 +417,58 @@ defeats that, entering as a genuine zero-length description with no flag.
 *Change:* `kg_sentence_chars` is `NaN` where the gene has no entry, and `0` only for an
 entry that is present and empty — a distinction the tests now state from both sides.
 `has_kg_sentence` continues to carry availability.
+
+---
+
+## 18. TDL comes from a pinned TCRD file, not the live Pharos API
+
+**Date:** 2026-12-16
+
+**Reason:** TDL is the headline stratum (§4.1 axis 3) and was the last axis missing. Four
+routes were tried; the one chosen is the only one that is both complete and pinnable.
+
+| Route | Outcome |
+|-------|---------|
+| `pharos.nih.gov/targets` batch download | 403 to automated clients. In a real browser the page loads, but its only download link points at the TCRD dump below. |
+| `unmtid-dbs.net/.../latest.sql.gz` | 7.95 GB of MySQL for one column, and it *is* v6.13.4 — the same release as the file actually used. |
+| `pharos-api.ncats.io/graphql` | Serves current TDL, but a page at a time, with no release identifier and nothing to checksum. Its record layer is frequently unavailable. |
+| **`PharosTCRD_UniProt_Mapping.tsv`** | **Chosen.** 398 kB, one HTTP GET, all 20,412 targets. |
+
+**Change:** `pharos_tdl_uniprot` is a normal registry source, fetched and SHA-256'd by the
+ordinary fetcher. `scripts/fetch_pharos.py` joins it to HGNC symbols via `uniprot_ids`
+and writes `pharos_targets.tsv`. `make fetch-pharos` does both.
+
+**How the live API fails is the reason not to use it.** It returns **HTTP 200 with
+`"targets": null` and no `errors` key** when its record layer is down — Pharos's own UI
+crashes on this ("You provided 'null' where a stream was expected"). A pager that reads
+null as end-of-results writes a short table that looks complete. This is not
+hypothetical: the first attempt here died after 400 records, and because Pharos returns
+rows in TDL order, those 400 were **98% Tdark**. Silently substituting that for the
+headline stratum would have produced a literature-depth axis that was almost entirely
+one level, in the direction the project is specifically testing. The committed script
+retries nulls and refuses to write a partial table.
+
+**The cost of pinning, stated plainly.** The file is TCRD v6.13.4, release date
+2022-09-08. Its per-level totals differ from the live Pharos facets read on 2026-12-16:
+
+| Level | Pinned file | Live Pharos | Δ |
+|-------|------------|-------------|---|
+| Tclin | 704 | 704 | 0 |
+| Tchem | 1,971 | 1,904 | +67 |
+| Tbio | 12,058 | 12,303 | −245 |
+| Tdark | 5,679 | 5,501 | +178 |
+| **Total** | **20,412** | **20,412** | **0** |
+
+The totals agree exactly and the drift runs the expected way — genes leave `Tdark` as
+they are characterised. A 2022 snapshot is **arguably the better choice** here regardless
+of pinning: TDL is being used as a proxy for how well studied a gene was, and a snapshot
+nearer the model's training data is a better proxy than one taken afterwards. The
+pretraining cutoff is not published (§3.3), so this is not a claim, only a reason the
+staleness is not a defect. Anyone wanting current TDL can re-run against the API and
+record the deviation.
+
+**Result:** the strata table is **complete for the first time** — five of five axes, no
+warnings, nothing unavailable. TDL covers 98.5% of protein-coding genes and yields 4,452
+`Tdark` genes. Median publication count falls monotonically across the levels (Tclin 238,
+Tchem 162, Tbio 71, Tdark 14), `EGFR` and `KRAS` resolve to `Tclin`, and `TP53` to
+`Tchem` — correct, it is a famously undrugged target.

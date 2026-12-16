@@ -1,4 +1,4 @@
-.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble \
+.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos \
 	strata reproduce pilot main compare analyze clean
 
 PY ?= python
@@ -34,6 +34,10 @@ fetch-sources: ## Phase 1: DOWNLOAD the strata sources (~418 MB, networked)
 
 fetch-model: ## Phase 0: download the CellGemma snapshot (~15.6 GB) + extract the preamble
 	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --download
+
+fetch-pharos: ## Phase 1: build the Pharos TDL table (the headline stratum)
+	$(VENV)/bin/litdepth fetch-sources --sources pharos_tdl_uniprot --download
+	$(VENV)/bin/python scripts/fetch_pharos.py
 
 fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small)
 	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --preamble-only --download

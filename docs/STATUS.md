@@ -1,6 +1,6 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-16 (third revision: the strata sources are downloaded and Phase 1 has run).
+Last updated: 2026-12-16 (fourth revision: TDL landed, so the strata table is complete).
 
 The short version: **the harness is complete and tested; no real-model number has been
 produced.** Everything below Phase 0 is wired, configured and exercised on synthetic
@@ -14,7 +14,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | Partly | the preamble file |
-| 1 | `litdepth strata` | **Yes, partial** | Pharos TDL + DepMap by hand (4 of 5 axes built) |
+| 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
 | 0 | `litdepth reproduce` | No | weights, GPU, datasets, decoder captures |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
@@ -74,14 +74,19 @@ in `artifacts/strata_table/`, committed as the citable artifact §4 asks for.
 |------|----------|--------|
 | `depth_year` (primary) | 84.5% | GOA human GAF |
 | `log_pub_count` | 99.6% | `gene2pubmed` |
+| `tdl_rank` | 98.5% | Pharos/TCRD v6.13.4, joined to HGNC |
 | `kg_sentence_chars` | 98.9% | the model's own `kg_sentences.json` |
 | `string_degree` | 81.0% | STRING v12, score ≥ 700 |
-| `tdl_rank` | **unavailable** | Pharos — manual export |
 
-The table is **partial by one axis**, and it is the one that matters most: `Tdark` is the
-spec's operational definition of literature-thin and the shading of the headline figure
-(§4.1 axis 3). DepMap essentiality (a confounder, not an axis) is likewise still manual,
-and WikiCrow stays unavailable.
+**All five axes are built and the sanity gate reports the table complete.** TDL yields
+4,452 `Tdark` genes — the literature-thin stratum the whole experiment turns on — and
+median publication count falls monotonically across the levels (Tclin 238, Tchem 162,
+Tbio 71, Tdark 14). TDL is pinned at TCRD v6.13.4 (2022-09-08) rather than taken from the
+live API, which cannot be pinned and fails unsafely; see `prereg/deviations.md` §18.
+
+DepMap essentiality — a confounder in the adjusted regression, not a depth axis — is
+still a manual download, and WikiCrow stays unavailable. Neither blocks the headline
+figure.
 
 Three things turned up on the first real build and are worth knowing before reading the
 table — all recorded in `prereg/deviations.md` §14–17:
