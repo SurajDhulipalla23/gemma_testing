@@ -44,9 +44,39 @@ f"Mean Global prediction: {top_genes(baseline, genes)}\n"
 
 ## What must be captured
 
-### 1. The preamble, verbatim
+### 1. The preamble, verbatim — **RESOLVED 2026-12-15**
 
-Only the ends were recoverable:
+**This step is no longer blocked.** The full preamble is in the model card's "Getting
+Started" code block, as a `PREAMBLE = ( ... )` assignment — a parenthesised implicit
+concatenation of five string literals. The snapshot is Apache 2.0 and **ungated**, so:
+
+```bash
+hf download google/cellgemma-e4b --local-dir weights/cellgemma-e4b
+```
+
+```bash
+.venv/bin/litdepth verify-template --model-path weights/cellgemma-e4b
+```
+
+`load_preamble()` reads it from the snapshot's `README.md`; there is no `preamble.txt` in
+the repo. Verified against the real card: the recovered string is **308 characters** and
+passes the recorded prefix and suffix checks.
+
+Do not transcribe it by hand. Read it from the file — the card requires it word for word,
+and a hand-copy is an opportunity for exactly the mismatch this gate exists to catch.
+
+> **The bug this exposed.** The first implementation matched a single quoted string, so
+> against the real parenthesised form it fell through to a span search between the
+> recorded prefix and suffix. That span returned **336** characters — the correct 308
+> plus **28 characters of source syntax** (closing quote, newline, indentation, opening
+> quote) spliced into the middle of the preamble. It started with the right prefix and
+> ended with the right suffix, so it passed every check, and would have corrupted all
+> nine arms identically and invisibly. `extract_preamble_from_text` now parses the
+> assignment with `ast`, and the prose-span fallback refuses any span containing a double
+> quote, a newline or a brace. See `prereg/deviations.md` §12.
+
+Historical note — the fragments this project was built around, before the full string was
+located:
 
 ```
 prefix: "Examine how the single-cell sample, captured in 'Source:', responds"

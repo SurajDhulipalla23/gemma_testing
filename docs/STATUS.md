@@ -1,6 +1,6 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-15 (second revision: source verification and the decoder-name correction).
 
 The short version: **the harness is complete and tested; no real-model number has been
 produced.** Everything below Phase 0 is wired, configured and exercised on synthetic
@@ -14,8 +14,8 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | Partly | the preamble file |
-| 1 | `litdepth strata` | Partly | the source downloads |
-| 0 | `litdepth reproduce` | No | weights, GPU, datasets, reference captures |
+| 1 | `litdepth strata` | Partly | the source downloads (all URLs now verified) |
+| 0 | `litdepth reproduce` | No | weights, GPU, datasets, decoder captures |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
 | 4 | `litdepth compare` | No | Phase 3 predictions + STRING/DepMap |
@@ -45,10 +45,13 @@ results and it works; there are none to point it at.
 ### `litdepth verify-template`
 
 Checks the prompt template's structure, field order and round-trip, and renders a sample.
-It cannot fully verify the preamble, because only its first and last fragments were
-recoverable from the model card. `PromptTemplate` therefore requires the preamble to be
-supplied as a file and checks it against those fragments; it will not reconstruct the
-middle. See [PHASE0.md](PHASE0.md).
+It needs the model snapshot, which supplies the preamble.
+
+**The preamble is no longer a blocker.** It is in the model card's own code block, the
+snapshot is ungated, and `load_preamble()` reads it from `README.md` — 308 characters,
+confirmed against the real card on 2026-12-15. Finding it also exposed a bug that would
+have corrupted every arm silently; see [PHASE0.md](PHASE0.md) and
+`prereg/deviations.md` §12.
 
 ### `litdepth strata`
 
@@ -66,17 +69,20 @@ and which must be fetched by hand.
 every later phase exits.
 
 1. The `google/cellgemma-e4b` snapshot, including `decoders/` and `kg_sentences.json`.
+   **Available now** — Apache 2.0, ungated, 15.6 GB (`docs/DATA.md`).
 2. A GPU that fits a bf16 ~8B model with a 16K context.
-3. Norman and Nadig/Replogle K562, with the published split definitions.
+3. Norman and Replogle K562, with the published split definitions. Located, with
+   confidence noted per dataset, in `docs/DATA.md`.
 4. **Reference captures** — the part this harness refuses to fabricate:
+   - ~~the exact preamble string~~ **resolved**: it is in the card's code block;
    - one stock prompt as the reference code assembles it, for a byte-for-byte diff
      against `PromptTemplate.render`;
-   - the exact preamble string;
    - a handful of `ExpressionDecoder` forward passes (inputs and outputs) to feed
      `verify_decoder_numerics`, which decides between three plausible wirings of the
      12-dimensional feature vector.
 
-   [PHASE0.md](PHASE0.md) is the capture procedure.
+   [PHASE0.md](PHASE0.md) is the capture procedure. Only the last two still need a GPU
+   and the weights; the preamble needs neither.
 5. Reproduce the two model-card figures within tolerance. The targets are in
    `configs/experiments/phase0_reproduction.yaml`: Norman "Both Genes Seen" 0.74 ± 0.02
    against a 0.53 ± 0.05 mean-shift baseline, and Nadig/Replogle K562 "Unseen
@@ -111,7 +117,8 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 
 ## Known limitations, recorded rather than hidden
 
-- **The preamble is incomplete.** Fragments only. The template refuses to guess it.
+- ~~**The preamble is incomplete.**~~ Resolved 2026-12-15: recovered in full from the
+  model card, 308 characters. The template still refuses to guess it.
 - **The decoder is a reconstruction.** It raises until verified numerically.
 - **Generation is stochastic.** One generation per perturbation × cell × arm is a draw,
   not a prediction, so the spec's compute budget is a lower bound
@@ -119,14 +126,18 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 - **Combo-arm separator unverified.** How multiple fields are joined in the perturbation
   description is not documented on the card; every combo arm carries a flag saying so
   (§8).
-- **No source is verified.** Each entry in `strata/sources.py` is `verified=False` until
-  a human has downloaded it and checked the format.
+- **Source verification is reachability, not format.** Seven of eleven sources are now
+  `verified=True` with a date and a size (HEAD, 200, plausible Content-Length, checked
+  2026-12-15). That is not a format check: the parser is the format check, the first
+  time it reads the file. DepMap, Pharos and WikiCrow remain manual; WikiCrow is
+  additionally **unconfirmed at full scale**, so axis 5 should be treated as unavailable
+  rather than computed over the 240-article preview.
 - **`(1|dataset)` with three levels.** Fitted as fixed effects by default; three levels
   is too few to estimate a variance component (§3).
 
 ## Test coverage
 
-379 tests, 87% line coverage. The thin spots are the paths that cannot be exercised
+391 tests, 87% line coverage. The thin spots are the paths that cannot be exercised
 without the real model: `hf_backend.py` (48%) and `cli.py` (71%), whose uncovered lines
 are mostly the blocked phases' error paths, plus `cell_eval_bridge.py` (61%), which
 delegates to a package that is not installed here.

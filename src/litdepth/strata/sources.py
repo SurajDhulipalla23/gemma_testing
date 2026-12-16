@@ -25,9 +25,16 @@ class Source:
     filename: str
     url: str | None
     purpose: str
-    #: True when the URL has been confirmed to resolve from this repo's test suite.
-    #: Everything starts False: confirm with `make fetch-sources` and record the result.
+    #: True when the URL has been confirmed to resolve. This means a redirect-following
+    #: HEAD request returned 200 with a plausible Content-Length on ``verified_on`` -- it
+    #: does NOT mean the file's format or contents were checked, which happens when the
+    #: parser first reads it. Everything starts False.
     verified: bool = False
+    #: ISO date of that check, so a stale "verified" is visible as stale.
+    verified_on: str = ""
+    #: Content-Length seen at verification, as a tripwire: a file that has changed size
+    #: by orders of magnitude is a different release, whatever the URL says.
+    size_bytes: int | None = None
     manual: bool = False
     notes: str = ""
     required_for: tuple[str, ...] = ()
@@ -36,6 +43,9 @@ class Source:
 SOURCES: dict[str, Source] = {
     "hgnc": Source(
         key="hgnc",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=17074561,
         filename="hgnc_complete_set.txt",
         url="https://storage.googleapis.com/public-download-files/hgnc/tsv/tsv/hgnc_complete_set.txt",
         purpose="Gene symbols, aliases, previous symbols, protein names, gene groups.",
@@ -44,6 +54,9 @@ SOURCES: dict[str, Source] = {
     ),
     "goa_human": Source(
         key="goa_human",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=15041996,
         filename="goa_human.gaf.gz",
         url="https://current.geneontology.org/annotations/goa_human.gaf.gz",
         purpose="First experimental GO annotation date (PRIMARY literature-depth axis).",
@@ -57,6 +70,9 @@ SOURCES: dict[str, Source] = {
     ),
     "gene2pubmed": Source(
         key="gene2pubmed",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=295373457,
         filename="gene2pubmed.gz",
         url="https://ftp.ncbi.nlm.nih.gov/gene/DATA/gene2pubmed.gz",
         purpose="Publication count per gene (distinct PMIDs).",
@@ -65,6 +81,9 @@ SOURCES: dict[str, Source] = {
     ),
     "gene_info_human": Source(
         key="gene_info_human",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=5185642,
         filename="Homo_sapiens.gene_info.gz",
         url="https://ftp.ncbi.nlm.nih.gov/gene/DATA/GENE_INFO/Mammalia/Homo_sapiens.gene_info.gz",
         purpose="Entrez GeneID <-> symbol mapping, and the short gene description.",
@@ -72,6 +91,9 @@ SOURCES: dict[str, Source] = {
     ),
     "string_links": Source(
         key="string_links",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=83164437,
         filename="9606.protein.links.v12.0.txt.gz",
         url="https://stringdb-downloads.org/download/protein.links.v12.0/9606.protein.links.v12.0.txt.gz",
         purpose="Network hub degree (confounder) and distance constraints for pairing.",
@@ -80,6 +102,9 @@ SOURCES: dict[str, Source] = {
     ),
     "string_info": Source(
         key="string_info",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=1970090,
         filename="9606.protein.info.v12.0.txt.gz",
         url="https://stringdb-downloads.org/download/protein.info.v12.0/9606.protein.info.v12.0.txt.gz",
         purpose="STRING protein ID -> preferred gene name.",
@@ -95,7 +120,9 @@ SOURCES: dict[str, Source] = {
         notes=(
             "Download from https://depmap.org/portal/data_page/ for a pinned release "
             "(e.g. 24Q2). Record the release name in the manifest: gene effect scores "
-            "shift between releases."
+            "shift between releases. Checked 2026-12-15: the portal page resolves (200), "
+            "but the file links are issued per release behind the picker, so there is no "
+            "stable direct URL to record here."
         ),
     ),
     "depmap_common_essentials": Source(
@@ -117,21 +144,30 @@ SOURCES: dict[str, Source] = {
         notes=(
             "Export from https://pharos.nih.gov/targets (batch download) or query the "
             "Pharos GraphQL API at https://pharos-api.ncats.io/graphql. Tdark is the "
-            "operational definition of 'literature-thin' (PROJECT_SPEC.md §4.1)."
+            "operational definition of 'literature-thin' (PROJECT_SPEC.md §4.1). "
+            "Checked 2026-12-15: the web UI returns 403 to automated clients, so it "
+            "needs a browser; the GraphQL endpoint is up but rejects GET (400) and "
+            "requires a POST with a query body, which is why this stays manual."
         ),
     ),
     "kg_sentences": Source(
         key="kg_sentences",
         filename="kg_sentences.json",
-        url=None,
+        url="https://huggingface.co/google/cellgemma-e4b/resolve/main/kg_sentences.json",
+        verified=True,
+        verified_on="2026-12-15",
+        size_bytes=30786275,
         purpose=(
             "The knowledge-graph sentences the model is actually given. Source material "
             "for every arm, and the 'description availability/length' axis that is "
             "closest to what the model sees."
         ),
-        manual=True,
         required_for=("arms", "axis:description_length"),
-        notes="Ships inside the google/cellgemma-e4b snapshot (~30.8 MB).",
+        notes=(
+            "Ships inside the google/cellgemma-e4b snapshot, which is Apache 2.0 and "
+            "ungated, so this is a direct download rather than a manual step. Without it "
+            "there is no arm 1, and therefore no experiment."
+        ),
     ),
     "wikicrow": Source(
         key="wikicrow",
@@ -143,7 +179,12 @@ SOURCES: dict[str, Source] = {
         notes=(
             "CellGemma pretraining includes WikiCrow gene summaries. If the corpus is "
             "not obtainable, this axis is reported as unavailable -- do not substitute a "
-            "proxy and call it corpus presence."
+            "proxy and call it corpus presence. Checked 2026-12-15: wikicrow.ai resolves "
+            "(200), but the only release this project could confirm is the 240-article "
+            "preview from the PaperQA2 paper, not the full ~20k-gene set. Treat axis 5 as "
+            "unavailable until the full corpus is confirmed: a presence flag computed "
+            "over 240 genes would read as 'absent' for almost every gene and would "
+            "correlate with depth for the wrong reason."
         ),
     ),
 }

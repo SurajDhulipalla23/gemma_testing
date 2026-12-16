@@ -19,7 +19,7 @@ reproduction:
       cellgemma_spread: 0.02
       mean_shift_baseline: 0.53
       baseline_spread: 0.05
-    - dataset: nadig/replogle
+    - dataset: replogle_k562
       cell_line: K562
       split: Unseen Perturbation
       metric: pearson_delta

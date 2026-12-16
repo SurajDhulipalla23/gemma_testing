@@ -120,10 +120,13 @@ docs/                    STATUS, PHASE0, DATA
 
 These are deliberate, and each one fails loudly rather than guessing:
 
-- **Invent the prompt preamble.** Only fragments of it were recoverable from the model
-  card, and the card says it must be used word for word. `PromptTemplate` loads the
-  preamble from a file and raises if it does not match the recorded prefix and suffix. It
-  will not reconstruct the middle.
+- **Invent the prompt preamble.** The card says it must be used word for word.
+  `PromptTemplate` loads it from the model snapshot and raises if it does not match the
+  recorded prefix and suffix; it will not reconstruct the middle. The full string was
+  located in the card on 2026-12-15 (308 characters), which both unblocks Phase 0 and
+  exposed a bug worth reading about in `prereg/deviations.md` §12: the earlier extractor
+  returned a string 28 characters longer, with source syntax spliced into the middle,
+  that passed every check.
 - **Run the reconstructed `ExpressionDecoder`.** It raises `DecoderNotVerifiedError`
   until `verify_decoder_numerics` has matched it against reference forward passes
   captured from the real model. Three plausible wirings of the feature vector are

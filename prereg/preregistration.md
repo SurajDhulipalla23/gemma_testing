@@ -220,13 +220,20 @@ Phase 3 does not start until this number is computed and recorded.
 
 | Dataset | Decoder | Role | Split used |
 |---|---|---|---|
-| Replogle / Nadig (K562, RPE1) | `nadig/replogle` | **Primary** — the headline curve | documented held-out where available |
+| Replogle / Nadig K562 | `k562` | **Primary** — the headline curve | documented held-out where available |
+| Replogle / Nadig RPE1 | `rpe1` | Replication of the primary in a second cell line | documented held-out where available |
 | Virtual Cell Challenge (H1 hESC) | `vcc` | Secondary — enables `cell-eval` metrics | documented held-out |
 | Norman 2019 (K562, singles + doubles) | `norman` | Secondary — combination bonus analysis | documented held-out |
 
-Each dataset uses its own decoder; decoders are never crossed. Where no documented
-held-out split exists, results are labelled in-distribution and the paper makes no
-generalization claim.
+Each dataset uses its own decoder; decoders are never crossed. The snapshot ships one
+decoder per Perturb-seq cell line (`hepg2`, `jurkat`, `k562`, `rpe1`) and no combined
+Nadig/Replogle decoder, so K562 and RPE1 are two datasets with two decoders and two
+runs, not one dataset spanning two cell lines (see deviations §11). The headline curve
+is K562, matching the Phase 0 reproduction target; RPE1 is a replication, and a
+disagreement between them is reported rather than pooled away.
+
+Where no documented held-out split exists, results are labelled in-distribution and the
+paper makes no generalization claim.
 
 ---
 

@@ -99,8 +99,8 @@ class DecoderSpec:
             )
             raise FileNotFoundError(
                 f"decoder config not found: {cfg_path}. Available decoders: {available}. "
-                "Note the model card writes one decoder name as 'nadig/replogle', which "
-                "may be a nested directory."
+                "The snapshot ships one decoder per cell line, so there is no combined "
+                "'nadig/replogle' decoder: use k562, rpe1, hepg2 or jurkat."
             )
         cfg = json.loads(cfg_path.read_text())
         if "input_dim" not in cfg or "hidden_dims" not in cfg:
@@ -408,7 +408,7 @@ class CellGemmaConfig:
 
     model_path: str
     revision: str | None = None
-    decoder_name: str = "nadig/replogle"
+    decoder_name: str = "k562"
     #: Model card generation settings.
     temperature: float = 0.7
     do_sample: bool = True

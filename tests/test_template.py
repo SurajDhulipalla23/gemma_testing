@@ -57,6 +57,110 @@ class TestPreambleIntegrity:
         assert template.preamble_sha256 == PromptTemplate.for_testing().preamble_sha256
 
 
+class TestPreambleExtraction:
+    """Regression tests for the real model card's ``PREAMBLE = ( ... )`` shape.
+
+    The card writes the preamble as a parenthesised implicit concatenation of five
+    string literals inside a fenced code block. An earlier regex implementation matched
+    only the first literal, fell through to a span search between the recorded prefix
+    and suffix, and returned that span *including the source syntax joining the
+    literals* — closing quote, newline, indentation, opening quote. Measured against the
+    real card, that span was 336 characters where the correct string is 308: 28
+    characters of injected syntax.
+
+    The dangerous part is that the corrupted string **starts with the recorded prefix
+    and ends with the recorded suffix**, so it passed every check this module makes. It
+    would have been used silently in a preamble the card says to use word for word,
+    confounding all nine arms identically and invisibly. That is the exact failure
+    standing rule #3 exists to prevent, so it gets its own tests.
+    """
+
+    #: The shape the real card uses, reduced to a fixture.
+    CARD = f'''Some prose in the model card.
+
+```python
+PREAMBLE = (
+    "{PREAMBLE_PREFIX}"
+    " transcriptionally to the perturbation under the stated conditions."
+    " The dataset-wide average is in 'Mean Global prediction:'."
+    " Predict the residual relative"
+    " {PREAMBLE_SUFFIX}"
+)
+```
+
+More prose after the block.
+'''
+
+    def test_joins_implicit_concatenation(self):
+        got = extract_preamble_from_text(self.CARD)
+        assert got is not None
+        assert got.startswith(PREAMBLE_PREFIX)
+        assert got.endswith(PREAMBLE_SUFFIX)
+
+    def test_carries_no_source_syntax(self):
+        """The regression itself: no quotes, newlines or indentation runs."""
+        got = extract_preamble_from_text(self.CARD)
+        assert '"' not in got
+        assert "\n" not in got
+        assert "    " not in got
+
+    def test_result_is_usable_as_a_preamble(self):
+        """A recovered preamble must survive the strict constructor check."""
+        got = extract_preamble_from_text(self.CARD)
+        assert PromptTemplate(preamble=got).preamble == got
+
+    def test_handles_triple_quoted_form(self):
+        text = f'PREAMBLE = """{PREAMBLE_PREFIX} mid {PREAMBLE_SUFFIX}"""'
+        assert extract_preamble_from_text(text) == f"{PREAMBLE_PREFIX} mid {PREAMBLE_SUFFIX}"
+
+    def test_handles_explicit_plus_concatenation(self):
+        """``ast.literal_eval`` rejects a BinOp, so the folder handles ``+`` itself."""
+        text = f'PREAMBLE = ("{PREAMBLE_PREFIX} mid " + "{PREAMBLE_SUFFIX}")'
+        assert extract_preamble_from_text(text) == f"{PREAMBLE_PREFIX} mid {PREAMBLE_SUFFIX}"
+
+    def test_prefers_the_code_block_over_a_prose_span(self):
+        """Prose that paraphrases the preamble must not win over the real assignment."""
+        text = (
+            f"The preamble reads {PREAMBLE_PREFIX} roughly like this {PREAMBLE_SUFFIX}\n\n"
+            "```python\n"
+            f'PREAMBLE = "{PREAMBLE_PREFIX} exactly like this {PREAMBLE_SUFFIX}"\n'
+            "```\n"
+        )
+        assert (
+            extract_preamble_from_text(text)
+            == f"{PREAMBLE_PREFIX} exactly like this {PREAMBLE_SUFFIX}"
+        )
+
+    def test_refuses_a_computed_preamble(self):
+        """A name or call is not a fixed string; guessing at it is worse than failing."""
+        assert extract_preamble_from_text("PREAMBLE = SOME_OTHER_CONSTANT") is None
+        assert extract_preamble_from_text("PREAMBLE = build_preamble(cfg)") is None
+
+    def test_refuses_a_span_carrying_an_fstring_placeholder(self):
+        text = f'PREAMBLE = f"{PREAMBLE_PREFIX} {{placeholder}} {PREAMBLE_SUFFIX}"'
+        assert extract_preamble_from_text(text) is None
+
+    def test_accepts_a_clean_prose_span_as_a_last_resort(self):
+        """With no assignment at all, a single-line prose span is still usable."""
+        text = f"The fixed preamble is: {PREAMBLE_PREFIX} and the middle {PREAMBLE_SUFFIX} Use it verbatim."
+        got = extract_preamble_from_text(text)
+        assert got == f"{PREAMBLE_PREFIX} and the middle {PREAMBLE_SUFFIX}"
+
+    def test_returns_none_when_the_fragments_are_absent(self):
+        assert extract_preamble_from_text("nothing about preambles here") is None
+
+    def test_load_preamble_reads_the_card_shape_from_a_readme(self, tmp_path):
+        """End to end: a snapshot with only README.md must still yield the preamble.
+
+        The real snapshot ships no preamble.txt, so this is the path Phase 0 depends on.
+        """
+        (tmp_path / "README.md").write_text(self.CARD)
+        got = load_preamble(tmp_path)
+        assert got.startswith(PREAMBLE_PREFIX)
+        assert got.endswith(PREAMBLE_SUFFIX)
+        assert '"' not in got and "\n" not in got
+
+
 class TestRendering:
     def test_recorded_structure_matches(self, template):
         for key, expected in CELLGEMMA_E4B.items():

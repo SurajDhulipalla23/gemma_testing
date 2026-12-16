@@ -274,9 +274,34 @@ class TestDescriptions:
 
 
 class TestSources:
-    def test_no_url_is_marked_verified(self):
-        """Nothing is trusted on faith; every URL must be confirmed before use."""
-        assert all(not s.verified for s in SOURCES.values())
+    def test_a_verified_source_carries_its_evidence(self):
+        """Nothing is trusted on faith: `verified` must be substantiated, not asserted.
+
+        This replaces an earlier test that required *every* source to be unverified,
+        which encoded the state at design time rather than a property worth holding. The
+        six automatable URLs plus kg_sentences were confirmed on 2026-12-15 (HEAD,
+        following redirects, 200 with a plausible Content-Length), so the invariant that
+        still matters is that a verified source says when it was checked and what size
+        it was, and an unverified one makes no such claim.
+
+        Note what `verified` does *not* mean: that the file parsed. Format is checked
+        when a parser first reads it, not here.
+        """
+        for source in SOURCES.values():
+            if source.verified:
+                assert source.url, f"{source.key} is verified but has no URL"
+                assert source.verified_on, f"{source.key} is verified but undated"
+                assert source.size_bytes, f"{source.key} is verified but has no size"
+            else:
+                assert not source.verified_on, (
+                    f"{source.key} is unverified but carries a verification date"
+                )
+
+    def test_sources_without_a_url_are_marked_manual(self):
+        """A source with no URL has to tell the reader how to get it by hand."""
+        for source in SOURCES.values():
+            if source.url is None:
+                assert source.manual, f"{source.key} has no URL but is not marked manual"
 
     def test_manual_sources_have_instructions(self):
         for source in SOURCES.values():

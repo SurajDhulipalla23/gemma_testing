@@ -34,6 +34,7 @@ resulting fingerprint hash so a later template change is loud rather than silent
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import re
 from collections.abc import Iterable, Sequence
@@ -303,17 +304,83 @@ def load_preamble(model_path: str | Path) -> str:
     )
 
 
+_CODE_FENCE = re.compile(r"```(?:[A-Za-z0-9_+-]*)\n(?P<body>.*?)```", re.DOTALL)
+
+
+def _preamble_from_python(source: str) -> str | None:
+    """Return the value of a ``PREAMBLE = ...`` assignment in a Python source string.
+
+    Parsed with :mod:`ast` rather than matched with a regex, because the model card
+    writes the preamble as a parenthesised implicit concatenation::
+
+        PREAMBLE = (
+            "Examine how the single-cell sample, captured in 'Source:', responds"
+            " ... "
+            " to the true final expression."
+        )
+
+    A regex over quoted spans sees only the first piece; a regex over the text between
+    the recorded prefix and suffix sees all five pieces *plus* the intervening source
+    syntax — the closing quote, the newline, the indentation and the opening quote of
+    the next piece. That second string starts with the prefix and ends with the suffix,
+    so it passes every check this module makes while being wrong in the middle, which
+    is the silent format mismatch standing rule #3 exists to prevent. ``ast`` joins the
+    pieces the way Python does and is correct for escapes, triple quotes and explicit
+    ``+`` concatenation as well.
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return None
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Assign):
+            continue
+        names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+        if "PREAMBLE" not in names:
+            continue
+        value = _fold_str(node.value)
+        if value is not None:
+            return value
+    return None
+
+
+def _fold_str(node: ast.expr) -> str | None:
+    """Fold a string-literal expression to its value, or ``None`` if it is not one.
+
+    Handles the plain literal, implicit concatenation (which the parser has already
+    merged into one constant), and explicit ``+`` concatenation, which
+    :func:`ast.literal_eval` rejects. Anything with a name, call or f-string in it is
+    not a fixed string and is refused rather than partially evaluated.
+    """
+    if isinstance(node, ast.Constant):
+        return node.value if isinstance(node.value, str) else None
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left = _fold_str(node.left)
+        right = _fold_str(node.right)
+        if left is not None and right is not None:
+            return left + right
+    return None
+
+
 def extract_preamble_from_text(text: str) -> str | None:
-    """Pull the preamble out of model-card text using the recorded fragments."""
-    assign = re.search(
-        r"PREAMBLE\s*=\s*(?P<q>\"\"\"|'''|\"|')(?P<body>.*?)(?P=q)",
-        text,
-        re.DOTALL,
-    )
-    if assign:
-        body = assign.group("body").strip()
-        if body.startswith(PREAMBLE_PREFIX) and body.endswith(PREAMBLE_SUFFIX):
-            return body
+    """Pull the preamble out of model-card text using the recorded fragments.
+
+    Tries, in order: the ``PREAMBLE`` assignment inside each fenced code block, the
+    assignment in the text as a whole (when the text is itself Python), and finally a
+    plain-prose span bounded by the recorded prefix and suffix.
+
+    Returns ``None`` rather than a best guess when none of those yields a clean string.
+    A wrong preamble is worse than a missing one: missing stops the run, wrong silently
+    confounds every arm.
+    """
+    for block in _CODE_FENCE.finditer(text):
+        found = _preamble_from_python(block.group("body"))
+        if found is not None:
+            return found.strip()
+
+    found = _preamble_from_python(text)
+    if found is not None:
+        return found.strip()
 
     start = text.find(PREAMBLE_PREFIX)
     if start == -1:
@@ -321,7 +388,15 @@ def extract_preamble_from_text(text: str) -> str | None:
     end = text.find(PREAMBLE_SUFFIX, start)
     if end == -1:
         return None
-    return text[start : end + len(PREAMBLE_SUFFIX)].strip()
+    span = text[start : end + len(PREAMBLE_SUFFIX)].strip()
+    # The preamble is a single run of prose. A span carrying a double quote, a line
+    # break or a brace has picked up source syntax -- the join between concatenated
+    # literals, or an f-string placeholder -- so it is a corrupted reconstruction
+    # rather than the string itself. Single quotes are fine: the preamble legitimately
+    # contains 'Source:' and 'Mean Global prediction:'.
+    if any(ch in span for ch in '"\n{}'):
+        return None
+    return span
 
 
 # -- gene list construction ---------------------------------------------------

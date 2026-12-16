@@ -4,24 +4,29 @@ __pycache__/
 .venv/
 venv/
 *.egg-info/
-build/
-dist/
+/build/
+/dist/
 .pytest_cache/
 .ruff_cache/
 .coverage
-htmlcov/
+/htmlcov/
 
 # Data and weights — never commit. See docs/DATA.md for how to fetch.
-data/
-weights/
+#
+# Leading slashes are load-bearing: an unanchored `data/` matches a directory named
+# `data` at ANY depth, which silently excluded the src/litdepth/data/ source package
+# from this repo's first commit and left the pushed tree unimportable. Anchor anything
+# meant to name a top-level directory.
+/data/
+/weights/
 *.safetensors
 *.h5ad
 *.gctx
 *.loom
 
 # Run outputs. Caches are large; artifacts/ keeps only publishable tables.
-runs/
-cache/
+/runs/
+/cache/
 *.sqlite
 *.sqlite-journal
 

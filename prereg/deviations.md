@@ -192,3 +192,86 @@ word, because it is the thing arm 3 exists to remove.
   is dropped from the affected arm only, and all arm contrasts are computed on the
   intersection of perturbations present in every arm compared
   (`paired_bootstrap(require_complete=True)`).
+
+---
+
+## 11. Decoders are per cell line; there is no `nadig/replogle` decoder
+
+**Date:** 2026-12-15
+
+**Reason:** verified against the live `google/cellgemma-e4b` file tree. The snapshot's
+`decoders/` directory holds 13 entries — `dong`, `emeraldbay`, `hepg2`, `jurkat`,
+`k562`, `l1000`, `norman`, `parse`, `rpe1`, `sciplex`, `tahoe`, `tisch`, `vcc` — and
+none named `nadig/replogle`. The Nadig & Replogle Perturb-seq group that the model card
+reports as one benchmark row is **four decoders, one per cell line**.
+
+**Change:** `DATASET_DECODERS` keys are now cell-line-qualified (`replogle_k562`,
+`replogle_rpe1`, …), `DECODER_NAMES` records the 13 that exist, and
+`decoder_for_dataset()` refuses a bare screen name such as `"replogle"` rather than
+defaulting to one of its cell lines. The frozen dataset table (preregistration §7) now
+lists K562 and RPE1 as two datasets with two decoders and two runs. The headline curve
+is K562, matching the Phase 0 reproduction target; RPE1 becomes a replication of the
+primary rather than part of it.
+
+**Consequence for the design:** this *adds* a replication the spec did not plan for, and
+it removes a pooling step that would have been wrong. Pooling K562 and RPE1 under one
+decoder would have scored one cell line's perturbations against the other's mean shift —
+a silent domain error producing plausible numbers, which is the failure
+`PerturbationDataset.check_decoder()` exists to catch. A K562-vs-RPE1 disagreement in the
+LDS is now reportable rather than averaged away.
+
+---
+
+## 12. The preamble is recoverable after all
+
+**Date:** 2026-12-15
+
+**Reason:** the full preamble is present in the model card's "Getting Started" code
+block as a `PREAMBLE = ( ... )` assignment — a parenthesised implicit concatenation of
+five string literals. At design time only its first and last fragments were in hand, and
+this project was built to refuse to guess the middle (standing rule #3).
+
+**Change:** none to the design; this *unblocks* Phase 0 capture step 1. The preamble is
+obtained by downloading the snapshot (Apache 2.0, ungated, 15.6 GB) and letting
+`load_preamble()` read `README.md`. `docs/PHASE0.md` now says so.
+
+**A bug this exposed, and why it mattered:** `extract_preamble_from_text` matched a
+single quoted string, so against the real parenthesised form it fell through to a
+fragment-span search and returned the text between the recorded prefix and suffix —
+which includes the source syntax joining the five literals (closing quote, newline,
+indentation, opening quote). That string **starts with the recorded prefix and ends with
+the recorded suffix**, so it passed every check this module makes while being wrong in
+the middle: precisely the silent format mismatch standing rule #3 exists to prevent, and
+the worst possible failure mode, since a corrupted preamble would have confounded all
+nine arms identically and invisibly. The extractor now parses the assignment with `ast`
+(handling implicit concatenation, triple quotes and explicit `+`), and the prose-span
+fallback refuses any span containing a double quote, a newline or a brace, returning
+`None` so the run stops instead of proceeding on a plausible-looking wrong string.
+
+---
+
+## 13. The first commit was missing a source package (`.gitignore` depth matching)
+
+**Date:** 2026-12-15
+
+**Reason:** `.gitignore` carried `data/` to keep downloaded datasets out of the
+repository. A gitignore pattern without a leading slash matches a directory of that name
+at **any depth**, so it also matched `src/litdepth/data/` and excluded that source
+package from commit `2aebb2b`. Nothing failed locally, because the files were on disk and
+the whole suite passed against them; the *pushed* tree simply could not
+`import litdepth.data`, which `cli.py` and the synthetic-data path both require.
+
+**Two silent consequences, not one.** `ruff` also honours `.gitignore`, so
+`src/litdepth/data/datasets.py` was never linted or formatted either — `make lint`
+reported clean while skipping the file entirely. Four lint findings surfaced the moment
+it became visible.
+
+**Change:** every rule naming a top-level directory is now anchored (`/data/`,
+`/weights/`, `/runs/`, `/cache/`, `/build/`, `/dist/`, `/htmlcov/`), and
+`tests/test_packaging.py` asserts that no file under `src/` is gitignored and that every
+source file on disk is tracked by git.
+
+**Why a test and not just a fix:** no test that imports the package can catch this,
+because the working tree is correct when it is broken. The only check that catches it
+asks git what it is tracking, so that is what the test does. The same class of bug
+would otherwise recur with any future unanchored ignore rule.

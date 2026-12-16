@@ -91,11 +91,29 @@ conflating them would turn a confound into a finding.
 
 ## Model weights
 
-`google/cellgemma-e4b`, Apache 2.0. Into `weights/`. Needed: the model, the `decoders/`
-directory (`config.json`, `model.safetensors`, `mean_delta_global.json` per decoder), and
-`kg_sentences.json`. Decoder names seen in the card: `nadig/replogle`, `vcc`, `norman`,
-`tahoe`, `l1000`, `emeraldbay`, `sciplex`, `parse`, `dong`, `tisch`, plus `k562` in the
-examples.
+`google/cellgemma-e4b`, Apache 2.0, **ungated** — no access request or license
+acceptance, 15.6 GB total. Into `weights/`.
+
+```bash
+hf download google/cellgemma-e4b --local-dir weights/cellgemma-e4b
+```
+
+Needs `huggingface_hub`. The `hf` command replaced `huggingface-cli` in mid-2025; the old
+name still works but warns.
+
+The snapshot's root (verified 2026-12-15) holds the three `model-0000N-of-00003.safetensors`
+shards, `tokenizer.json` (40.6 MB — it carries the ~20K added gene tokens),
+`kg_sentences.json` (30.8 MB), `controls_sample.json` (65.2 MB), `config.json`,
+`generation_config.json`, `README.md` and `decoders/` (7.85 MB).
+
+`README.md` matters as much as the weights: it holds the `PREAMBLE` assignment, which is
+the one string this harness will not reconstruct. `load_preamble()` reads it from the
+snapshot. There is no `preamble.txt` in the repo — see [PHASE0.md](PHASE0.md).
+
+Decoder names that actually ship: `dong`, `emeraldbay`, `hepg2`, `jurkat`, `k562`,
+`l1000`, `norman`, `parse`, `rpe1`, `sciplex`, `tahoe`, `tisch`, `vcc`. **There is no
+combined `nadig/replogle` decoder** — that group is one decoder per cell line, which is
+why the Replogle dataset configs are cell-line-qualified (`prereg/deviations.md` §11).
 
 A dataset must be scored with its own decoder. `PerturbationDataset.check_decoder()`
 blocks crossing them, because a decoder trained on one assay's mean shift applied to
@@ -103,9 +121,26 @@ another's is a silent domain error that still produces plausible-looking numbers
 
 ## Evaluation datasets
 
-Nadig/Replogle K562, Norman, and the Virtual Cell Challenge set, with the **published
-split definitions** — the point of Phase 0 is reproducing published figures, which
-requires the published splits, not a re-derived approximation of them.
+The model card names its ten benchmarks but gives **no URLs, accessions or repo names**
+for any of them, so these were traced separately. Confidence is marked per row, because
+a mirror is not the same artifact as the release.
+
+| Dataset | Where | Confidence |
+|---|---|---|
+| Norman 2019 CRISPRa (K562) | GEO **GSE133344** | **High** — the accession is in the paper's data-availability statement, and the GEO landing page resolves |
+| Replogle/Nadig K562 (genome-wide) | <https://gwps.wi.mit.edu/> | **Medium** — site resolves; third parties cite `K562_gwps_normalized_bulk_01.h5ad` there, filenames unconfirmed against the source |
+| Replogle RPE1 | same resource; it is the **essential-gene** screen, not genome-wide | **Medium** — note the scope difference before treating it as a like-for-like replication of K562 |
+| Virtual Cell Challenge (H1 hESC) | Arc Virtual Cell Atlas, <https://arcinstitute.org/tools/virtualcellatlas> | **Medium** — Arc states the full 2025 set including held-out test perturbations is downloadable there; no direct file link confirmed |
+
+**Published splits, not re-derived ones.** Phase 0 reproduces published figures, which
+requires the published split definitions. Several convenient mirrors (HuggingFace
+datasets, `pertpy` loaders, `scperteval`'s preprocessed bucket) carry *someone else's*
+preprocessing, which is a different artifact: if a reproduced figure misses, a third-party
+normalisation is an unfalsifiable explanation for the miss. Use them for development if
+you like; do not use them for the gate.
+
+Unresolved: the VCC decoder exists in the snapshot, but which VCC release it was trained
+against is not stated on the card. Pin it before claiming a VCC number.
 
 ## Licensing
 
