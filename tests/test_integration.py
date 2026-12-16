@@ -320,9 +320,30 @@ class TestConfig:
 
         root = Path(__file__).resolve().parents[1] / "configs" / "experiments"
         configs = sorted(root.glob("*.yaml"))
-        assert len(configs) == 5
+
+        # One config per phase that has one, named for its phase. Asserting the set
+        # rather than a count: a bare `== 5` fails on any addition without saying
+        # which phase is missing, and passes if a phase is swapped for another file.
+        assert {p.stem for p in configs} == {
+            "phase0_reproduction",
+            "phase1_strata",
+            "phase2_pilot",
+            "phase3_main",
+            "phase4_comparisons",
+            "phase5_analysis",
+        }
+
+        # Every config loads, and no two are the same experiment wearing two names:
+        # a collision here would make two phases share a provenance filename.
         hashes = {load_config(p).hash for p in configs}
         assert len(hashes) == len(configs)
+
+        for path in configs:
+            declared = load_config(path).get_path("experiment.phase")
+            assert declared is not None, f"{path.name} declares no experiment.phase"
+            assert str(declared) == path.stem[5], (
+                f"{path.name} declares phase {declared}, which its filename contradicts"
+            )
 
 
 class TestProvenance:

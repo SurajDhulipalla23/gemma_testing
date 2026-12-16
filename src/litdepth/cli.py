@@ -225,7 +225,12 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
             "It is required for symbols and aliases (and so for arm-3 scrubbing).\n"
             "Run `litdepth fetch-sources` for instructions."
         )
-    registry = GeneRegistry.from_hgnc(hgnc, protein_coding_only=args.protein_coding_only)
+    # CLI flag is an override that can only narrow the universe; the config carries
+    # the preregistered default so it is captured by the config hash.
+    protein_coding_only = bool(args.protein_coding_only) or bool(
+        config.get_path("strata.protein_coding_only", True)
+    )
+    registry = GeneRegistry.from_hgnc(hgnc, protein_coding_only=protein_coding_only)
     symbols = registry.symbols
 
     kwargs: dict[str, Any] = {"symbols": symbols}
@@ -433,6 +438,8 @@ def cmd_demo(args: argparse.Namespace) -> int:
     per_arm: dict[str, dict[str, float]] = {}
     index = dataset.gene_index
     # Synthetic literature depth, correlated with gene order so the fit is exercised.
+    from litdepth.strata.build import DEPTH_AXIS_ORIENTATION
+
     depth = {g: 1980 + (i % 40) for i, g in enumerate(genes)}
 
     print(f"Demo sweep: {len(dataset)} perturbations x {len(result.arms())} arms")
@@ -465,6 +472,9 @@ def cmd_demo(args: argparse.Namespace) -> int:
                     "dataset": dataset.name,
                     "metric_delta": value - base_value,
                     "depth_year": depth[gene],
+                    # Deep-upward, as the real strata table emits it, so the demo
+                    # rehearses the column the analysis actually consumes.
+                    "literature_depth": (depth[gene] * DEPTH_AXIS_ORIENTATION["depth_year"]),
                     "effect_size": pert.effect_size,
                     "baseline_expression": float(dataset.control_mean[index[gene]]),
                     "essentiality": 0.0,
@@ -483,7 +493,7 @@ def cmd_demo(args: argparse.Namespace) -> int:
         frame,
         group_column="arm_id",
         metric_column="metric_delta",
-        depth_column="depth_year",
+        depth_column="literature_depth",
         covariates=("effect_size", "baseline_expression"),
         weights_column="n_cells",
     )
@@ -702,7 +712,11 @@ def build_parser() -> argparse.ArgumentParser:
     p = with_config(sub.add_parser("analyze", help="Phase 5: fit the model, build figures"))
     p.add_argument("--results", default=None, help="results CSV: one row per (perturbation, arm)")
     p.add_argument("--metric-column", default="metric_delta")
-    p.add_argument("--depth-column", default="depth_year")
+    # literature_depth, not depth_year: the strata table emits literature_depth
+    # deep-upward whatever the primary axis is (strata/build.py, "Axis orientation").
+    # depth_year is thin-upward, so using it here inverts the LDS sign and swaps the
+    # rich/thin quartiles in matched_bins.
+    p.add_argument("--depth-column", default="literature_depth")
     p.add_argument("--out", default=None)
     p.set_defaults(func=cmd_analyze)
 

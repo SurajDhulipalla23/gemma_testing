@@ -40,6 +40,12 @@ pairing:
 strata:
   root: data/strata
   primary_axis: depth_year
+  # The analysis universe. Every perturbation in Replogle/Norman/VCC targets a
+  # protein-coding gene, and pseudogenes and ncRNAs can carry neither an
+  # experimental GO annotation nor a STRING edge -- including them would deflate
+  # every coverage figure with rows that are not candidates for perturbation.
+  # Config-level, not a bare CLI flag, so the universe enters the config hash.
+  protein_coding_only: true
   censor_year: null
   string_score_threshold: 700
   include_high_throughput_evidence: false

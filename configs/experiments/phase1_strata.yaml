@@ -1,0 +1,16 @@
+# Phase 1 - build the gene-level literature-depth table.
+#
+# Deliberately includes base.yaml alone: the strata table is gene-level and
+# dataset-independent (PROJECT_SPEC.md 4.1), so pulling in a dataset config here
+# would imply the depth axes were computed per screen. They are not. The
+# per-dataset join happens downstream, when perturbations are matched to genes.
+include:
+  - ../base.yaml
+
+experiment:
+  name: phase1_strata
+  phase: 1
+
+# strata.* (root, primary_axis, censor_year, string_score_threshold,
+# include_high_throughput_evidence) is inherited from base.yaml unchanged, so the
+# axis definitions stay in one place and cannot drift between phases.

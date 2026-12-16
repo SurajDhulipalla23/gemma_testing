@@ -275,3 +275,106 @@ source file on disk is tracked by git.
 because the working tree is correct when it is broken. The only check that catches it
 asks git what it is tracking, so that is what the test does. The same class of bug
 would otherwise recur with any future unanchored ignore rule.
+
+---
+
+## 14. The analysis universe is protein-coding genes, and it is config-level
+
+**Date:** 2026-12-16
+
+**Reason:** the first real strata build covered all 45,633 approved HGNC entries, and
+the Phase 1 sanity check reported the primary axis covering only 36.1% of genes — below
+its 50% floor, so the build failed its own gate. The coverage figure was the artifact,
+not the axis: 26,332 of those rows are pseudogenes and non-coding RNAs, which can carry
+neither an experimental GO annotation nor a STRING edge, and are not candidates for
+perturbation in any of the screens in §7. Restricted to protein-coding genes the same
+axis covers **85.0%**, publication count covers 99.6%, and STRING degree 81.0%.
+
+**Change:** `strata.protein_coding_only` (default `true`) in `configs/base.yaml`. The
+CLI `--protein-coding-only` flag is retained as an override that can only narrow the
+universe further.
+
+**Why config and not the existing flag:** the universe determines every coverage figure
+and the denominator of every stratum, so it belongs in the config hash and therefore in
+the provenance of the published table. As a bare CLI flag it was invisible to
+`Provenance.capture` — two runs with different universes would have been recorded under
+the same config hash.
+
+---
+
+## 15. `literature_depth` was emitted thin-upward, inverting the sign of the LDS
+
+**Date:** 2026-12-16
+
+**Reason:** `build_strata_table` assigned `literature_depth = df[primary_axis]`
+unchanged. The candidate axes do not share a direction: `depth_year` and `tdl_rank`
+increase as a gene gets **thinner** (a later first annotation; `Tclin`=0 … `Tdark`=3),
+while `log_pub_count`, `kg_sentence_chars` and `string_degree` increase as it gets
+**deeper**. With the preregistered primary axis (`depth_year`), `literature_depth` ran
+thin-upward, so the headline metric would have carried the wrong sign: §1.1 defines a
+steep **positive** LDS as the signature of a literature retriever, and this would have
+reported one as negative.
+
+**It was not confined to the sign.** The two statistics modules default to
+`depth_column="log_pub_count"` (deep-upward) while `cli.py cmd_analyze` defaulted to
+`--depth-column depth_year` (thin-upward) — the same quantity entering the two analyses
+of §4.3 with opposite polarity. `matched_bins` takes the **top** quantile as the
+literature-rich stratum, so under `depth_year` it would have compared the thinnest
+quartile against the richest with the labels exchanged, and the "rich minus thin"
+contrast would have come out backwards while every diagnostic still looked healthy.
+
+**Change:** `DEPTH_AXIS_ORIENTATION` records a sign per axis; `literature_depth` is now
+always emitted deep-upward, with the orientation stored in the table, in `df.attrs` and
+in the Phase 1 report. An axis with no recorded orientation is refused rather than
+assumed. `cmd_analyze` now defaults to `--depth-column literature_depth`, and the demo
+emits the oriented column so it rehearses the real shape.
+
+**Why the existing test did not catch it:** `test_literature_depth_mirrors_the_primary_axis`
+asserted `literature_depth == 1999` for a gene first annotated in 1999 — a statement
+about the column having been *copied*, which an inverted copy satisfies just as well.
+It now asserts `== -1999`, and `TestDepthAxisOrientation` states the invariant directly
+for each candidate primary axis: a deeper gene scores higher.
+
+**Note on magnitude:** a sign flip is an affine transform, so no fitted slope magnitude,
+standard error or p-value from the preregistered model changes — only the sign. No
+results existed at the time of this fix.
+
+---
+
+## 16. `depth_year` is a curation date, not a discovery date (axis 1 caveat)
+
+**Date:** 2026-12-16
+
+**Reason:** verifying axis 1 against the downloaded GOA release, `TP53` has a first
+experimental annotation year of **2004**, `MYC` 2004, `EGFR` 2005 and `KRAS` 2011 — all
+characterised in the early 1980s. The GAF `Date` column records when the annotation was
+entered or last revised, not when the underlying experiment was published: the release
+contains **no annotation dated before 2000**, because GO itself did not exist, and shows
+bulk-curation spikes (55,511 annotations dated 2013).
+
+**This is faithful to the spec, and the axis is still usable.** §4.1 asks for the year of
+first experimental GO annotation, which is what is computed. The ordering it produces is
+sound: median publication count falls monotonically across the axis (156 → 152 → 85 → 54
+→ 43 → 23 for 2000-04 … 2026), and it ranks `TP53` inside the deepest 6%. It is an
+**ordinal** measure of literature depth, and the preregistered model standardises it.
+
+**Two limits now on the record, both affecting the published table:**
+
+1. *Left-censoring.* Everything established before 2000 is compressed into 2000-2004
+   (5.6% of genes), so the axis cannot resolve depth within the literature-rich tail.
+2. *Re-dating contamination at the recent end.* 2,157 genes (11%) carry a first
+   annotation dated 2026. The bucket's median is 23 publications, so most are genuinely
+   thin — but its tail includes `RETN` (1,157 publications), `MOG` (858) and `HLA-DQA1`
+   (838), well-studied genes whose annotation records appear to have been refreshed.
+   These enter the regression as maximally literature-thin, at the end of the axis where
+   a slope takes its leverage.
+
+**No change to the preregistered primary axis.** Changing it after seeing the data is
+exactly what §0 rule 1 forbids, and `log_pub_count` (99.6% coverage, independent source)
+is already a covariate and the default `depth_column` of both statistics modules, so the
+cross-check of §4.3 covers this. Recorded here so the limitation is published with the
+table rather than discovered in review.
+
+**Open question for the researcher:** whether to add a sensitivity analysis excluding
+genes whose two depth axes disagree sharply (recent `depth_year`, high `pub_count`).
+This would need to be preregistered before any model is run, not added afterwards.

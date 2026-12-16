@@ -116,6 +116,34 @@ Because the spec names a year as the primary axis but writes the regressor as a 
 quantity, both are emitted and the regression uses standardised depth. See
 `deviations.md` §2.
 
+### 3.2a Sign convention (frozen)
+
+`literature_depth` is always emitted **deep-upward**: higher means more literature,
+whichever column `strata.primary_axis` names. `depth_year` and `tdl_rank` run the other
+way and are negated on the way into that column (`DEPTH_AXIS_ORIENTATION`). The
+regression and both analyses of §6 consume `literature_depth`, never a raw axis.
+
+Consequently the **sign of the LDS is fixed in advance**: a positive slope means accuracy
+rises with literature depth, which is the literature-retriever signature of §1. A
+negative slope means the opposite. Any report of a slope must state which column produced
+it. See `deviations.md` §15 for the inversion this convention replaces.
+
+### 3.2b Analysis universe (frozen)
+
+Protein-coding genes, per HGNC `locus_group` (`strata.protein_coding_only`, default
+`true`). Pseudogenes and non-coding RNAs are excluded: they are not perturbation
+candidates in any screen in §7 and cannot carry an experimental GO annotation. Every
+coverage figure in the Phase 1 report is over this universe. See `deviations.md` §14.
+
+### 3.2c Known limits of the primary axis
+
+The GAF `Date` field records curation, not discovery: no annotation in the release
+predates 2000, so depth established earlier is left-censored into 2000–2004, and a gene
+whose annotations were recently revised can appear thin. `depth_year` is therefore
+treated as an **ordinal** depth measure, cross-checked against `log_pub_count` from an
+independent source. See `deviations.md` §16. The primary axis is **not** changed in
+response to this; it was known before any model was run and is published with the table.
+
 ### 3.3 Temporal claims
 
 No gene is claimed to be unseen. The pretraining cutoff is not published. Annotation

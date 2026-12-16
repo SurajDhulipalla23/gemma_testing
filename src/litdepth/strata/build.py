@@ -19,6 +19,18 @@ makes the choice explicit rather than silently reconciling them:
 
 The preregistration must state which is primary. The ambiguity is recorded in
 ``prereg/deviations.md``.
+
+Axis orientation
+----------------
+The axes do not share a direction. ``depth_year`` and ``tdl_rank`` increase as a gene
+gets *thinner* (a later first annotation; Tclin=0 -> Tdark=3), while ``log_pub_count``,
+``kg_sentence_chars`` and ``string_degree`` increase as it gets *deeper*. The spec
+defines LDS as accuracy regressed on literature depth, with a steep positive slope
+meaning "literature retriever" (§1.1), so ``literature_depth`` must be deep-upward
+whichever axis is primary. ``DEPTH_AXIS_ORIENTATION`` records the sign per axis and
+``literature_depth`` is always emitted deep-upward. Without this, selecting
+``depth_year`` as primary silently inverts the sign of the headline metric and makes
+``matched_bins`` label the thinnest quartile "rich".
 """
 
 from __future__ import annotations
@@ -28,7 +40,28 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-__all__ = ["StrataInputs", "build_strata_table", "sanity_check_strata", "SanityReport"]
+__all__ = [
+    "StrataInputs",
+    "build_strata_table",
+    "sanity_check_strata",
+    "SanityReport",
+    "DEPTH_AXIS_ORIENTATION",
+]
+
+#: Sign that maps each candidate depth axis onto a deep-upward scale.
+#: +1: the column already increases with literature depth.
+#: -1: the column increases as the gene gets thinner, so it is negated.
+DEPTH_AXIS_ORIENTATION: dict[str, int] = {
+    "depth_year": -1,
+    "tdl_rank": -1,
+    "log_pub_count": +1,
+    "pub_count": +1,
+    "kg_sentence_chars": +1,
+    "kg_sentence_tokens": +1,
+    "string_degree": +1,
+    "log1p_string_degree": +1,
+    "n_experimental_annotations": +1,
+}
 
 
 @dataclass
@@ -139,8 +172,21 @@ def build_strata_table(
             f"primary_axis {primary_axis!r} is not a column; available depth axes: "
             "'depth_year', 'log_pub_count', 'tdl_rank'"
         )
-    df["literature_depth"] = df[primary_axis]
+    try:
+        orientation = DEPTH_AXIS_ORIENTATION[primary_axis]
+    except KeyError:
+        raise ValueError(
+            f"no orientation recorded for primary_axis {primary_axis!r}. Add it to "
+            "DEPTH_AXIS_ORIENTATION: an axis of unknown direction cannot be used as "
+            "literature depth, because the sign of the LDS depends on it."
+        ) from None
+
+    # Deep-upward by construction (see "Axis orientation" above). A sign flip is an
+    # affine transform, so it changes the sign of the slope and nothing else.
+    df["literature_depth"] = df[primary_axis] * orientation
+    df["literature_depth_orientation"] = orientation
     df.attrs["primary_axis"] = primary_axis
+    df.attrs["literature_depth_orientation"] = orientation
     df.attrs["wikicrow_available"] = inputs.wikicrow_available
     return df
 

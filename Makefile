@@ -39,7 +39,7 @@ fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small
 	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --preamble-only --download
 
 strata: ## Phase 1: build the gene-level literature-depth table
-	$(VENV)/bin/python scripts/build_strata.py --out artifacts/strata_table
+	$(VENV)/bin/python scripts/build_strata.py --config configs/experiments/phase1_strata.yaml
 
 reproduce: ## Phase 0: the reproduction gate (needs weights + GPU)
 	$(VENV)/bin/python scripts/reproduce_modelcard.py --config configs/experiments/phase0_reproduction.yaml

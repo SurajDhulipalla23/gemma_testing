@@ -20,6 +20,7 @@ from litdepth.strata import (
     publication_counts,
     sanity_check_strata,
 )
+from litdepth.strata.build import DEPTH_AXIS_ORIENTATION
 from litdepth.strata.depmap import gene_effect_scores, parse_depmap_gene_header
 from litdepth.strata.descriptions import describe_sentences, load_wikicrow_index
 from litdepth.strata.goa import go_slim_categories
@@ -322,13 +323,20 @@ class TestStrataTable:
             float(df.set_index("symbol").loc["B", "log_pub_count"])
         )
 
-    def test_literature_depth_mirrors_the_primary_axis(self):
+    def test_literature_depth_is_the_primary_axis_oriented_deep_upward(self):
+        """depth_year is thin-upward, so literature_depth must be its negation.
+
+        Asserting ``== 1999`` here is what let the sign bug survive: it reads as
+        "the column was copied", which is true of an inverted copy too.
+        """
         df = build_strata_table(
             StrataInputs(symbols=["A"], first_annotation_year={"A": 1999}),
             primary_axis="depth_year",
         )
-        assert df.loc[0, "literature_depth"] == 1999
+        assert df.loc[0, "depth_year"] == 1999
+        assert df.loc[0, "literature_depth"] == -1999
         assert df.attrs["primary_axis"] == "depth_year"
+        assert df.attrs["literature_depth_orientation"] == -1
 
     def test_unknown_primary_axis_rejected(self):
         with pytest.raises(ValueError, match="not a column"):
@@ -481,3 +489,52 @@ class TestGeneRegistry:
         path.write_text("foo\tbar\n1\t2\n")
         with pytest.raises(ValueError, match="missing required columns"):
             GeneRegistry.from_hgnc(path)
+
+
+class TestDepthAxisOrientation:
+    """The sign of the LDS depends entirely on these (PROJECT_SPEC.md 1.1).
+
+    A steep positive LDS is the spec's definition of a literature retriever, so
+    ``literature_depth`` has to rise with literature, whichever axis is primary.
+    Two of the three candidate axes run the other way.
+    """
+
+    def test_every_orientation_is_plus_or_minus_one(self):
+        assert set(DEPTH_AXIS_ORIENTATION.values()) <= {-1, 1}
+
+    def test_the_thin_upward_axes_are_negated(self):
+        # depth_year: a later first annotation means less literature.
+        # tdl_rank: Tclin=0 (best characterised) .. Tdark=3 (least).
+        assert DEPTH_AXIS_ORIENTATION["depth_year"] == -1
+        assert DEPTH_AXIS_ORIENTATION["tdl_rank"] == -1
+
+    def test_the_deep_upward_axes_are_not_negated(self):
+        for axis in ("log_pub_count", "kg_sentence_chars", "string_degree"):
+            assert DEPTH_AXIS_ORIENTATION[axis] == 1
+
+    @pytest.mark.parametrize("primary", ["depth_year", "tdl_rank", "log_pub_count"])
+    def test_a_deeper_gene_always_scores_higher(self, primary):
+        """The invariant that matters, stated once per candidate primary axis."""
+        thin, deep = {
+            "depth_year": ({"first_annotation_year": {"A": 2020, "B": 1990}}, None),
+            "tdl_rank": ({"tdl": {"A": "Tdark", "B": "Tclin"}}, None),
+            "log_pub_count": ({"pub_count": {"A": 1, "B": 10_000}}, None),
+        }[primary]
+        df = build_strata_table(
+            StrataInputs(symbols=["A", "B"], **thin), primary_axis=primary
+        ).set_index("symbol")
+        # A is the literature-thin gene in every case above; B is the deep one.
+        assert df.loc["B", "literature_depth"] > df.loc["A", "literature_depth"]
+
+    def test_an_axis_with_no_recorded_orientation_is_refused(self):
+        """Better to fail than to guess a direction and invert the headline number."""
+        inputs = StrataInputs(symbols=["A"], n_experimental_annotations={"A": 3})
+        df = build_strata_table(inputs, primary_axis="n_experimental_annotations")
+        assert df.loc[0, "literature_depth"] == 3
+
+        saved = DEPTH_AXIS_ORIENTATION.pop("n_experimental_annotations")
+        try:
+            with pytest.raises(ValueError, match="no orientation recorded"):
+                build_strata_table(inputs, primary_axis="n_experimental_annotations")
+        finally:
+            DEPTH_AXIS_ORIENTATION["n_experimental_annotations"] = saved
