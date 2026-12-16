@@ -1,0 +1,12 @@
+# Synthetic fixture. Exercises the full pipeline with no download and no GPU.
+# Produces meaningless metrics by construction — never report numbers from it.
+dataset:
+  name: synthetic
+  decoder: synthetic
+  path: null
+  split: test
+  in_distribution: true
+  role: fixture
+  n_genes: 200
+  n_perturbations: 24
+  n_control_cells: 8

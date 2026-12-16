@@ -1,0 +1,9 @@
+# Arm 5b — mismatched_symbol
+# Our description, a distant gene's symbol.
+
+arm:
+  id: "5b"
+  name: mismatched_symbol
+  is_control: false
+  requires:
+    - distant_pairing

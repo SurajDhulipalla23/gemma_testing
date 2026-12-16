@@ -1,0 +1,36 @@
+# Phase 0 — the reproduction gate. Nothing proceeds without this.
+include:
+  - ../base.yaml
+  - ../datasets/replogle.yaml
+
+experiment:
+  name: phase0_reproduction
+  phase: 0
+
+reproduction:
+  tolerance: 0.03
+  # Targets taken from the google/cellgemma-e4b model card results table.
+  # Values are "Pearson Δ"; the ± column is the card's own reported spread.
+  targets:
+    - dataset: norman
+      split: Both Genes Seen
+      metric: pearson_delta
+      cellgemma: 0.74
+      cellgemma_spread: 0.02
+      mean_shift_baseline: 0.53
+      baseline_spread: 0.05
+    - dataset: nadig/replogle
+      cell_line: K562
+      split: Unseen Perturbation
+      metric: pearson_delta
+      cellgemma: 0.45
+      cellgemma_spread: 0.02
+      mean_shift_baseline: 0.34
+      baseline_spread: 0.01
+
+checks:
+  verify_prompt_template: true
+  verify_decoder_numerics: true
+  audit_decoder_side_channel: true
+  check_placeholder_tokenization: true
+  pin_pearson_aggregate: true

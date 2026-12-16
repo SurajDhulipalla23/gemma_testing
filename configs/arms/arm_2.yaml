@@ -1,0 +1,8 @@
+# Arm 2 — symbol_only
+# Sentence removed, symbol retained.
+
+arm:
+  id: "2"
+  name: symbol_only
+  is_control: false
+  requires: []

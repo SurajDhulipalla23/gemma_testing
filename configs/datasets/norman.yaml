@@ -1,0 +1,13 @@
+# Norman 2019 (K562, singles and doubles) — secondary.
+# Doubles enable the bonus analysis: does literature dependence worsen for combinations?
+# NOTE: the combo entry separator is UNVERIFIED (deviations.md §8). Confirm at Phase 0
+# before trusting any doubles result.
+dataset:
+  name: norman
+  decoder: norman
+  cell_lines: [K562]
+  path: data/perturbation/norman
+  split: both_genes_seen
+  in_distribution: false
+  role: secondary
+  include_combinations: true

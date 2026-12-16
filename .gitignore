@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data and weights — never commit. See docs/DATA.md for how to fetch.
+data/
+weights/
+*.safetensors
+*.h5ad
+*.gctx
+*.loom
+
+# Run outputs. Caches are large; artifacts/ keeps only publishable tables.
+runs/
+cache/
+*.sqlite
+*.sqlite-journal
+
+# Keep the publishable artifacts, drop scratch
+artifacts/**/*.parquet
+!artifacts/strata_table/litdepth_strata_v*.parquet
+
+# OS
+.DS_Store

@@ -1,0 +1,31 @@
+# Phase 4 — comparison models on identical splits and metrics (PROJECT_SPEC.md §7).
+include:
+  - ../base.yaml
+  - ../datasets/replogle.yaml
+
+experiment:
+  name: phase4_comparisons
+  phase: 4
+
+comparisons:
+  - name: mean_shift
+    kind: mean_shift            # sanity anchor; slope should be ~flat
+  - name: closed_form_linear
+    kind: coexpression          # no pretraining corpus
+    alpha: 1.0
+    n_anchors: 256
+  - name: string_linear
+    kind: string_embedding      # KEY COMPARISON
+    alpha: 1.0
+    dim: 64
+  - name: curated_features
+    kind: curated               # PRESAGE-style multi-source features
+    alpha: 1.0
+  - name: scfm
+    kind: external              # scGPT or Arc State; adapter supplied separately
+    adapter: null
+
+report:
+  # A knowledge source with no row for thin genes "degrades" for a reason that is not
+  # about modelling. Always report this next to the slope.
+  feature_missing_rate: true

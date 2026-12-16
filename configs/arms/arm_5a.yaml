@@ -1,0 +1,9 @@
+# Arm 5a — mismatched_sentence
+# Our symbol, a distant gene's description.
+
+arm:
+  id: "5a"
+  name: mismatched_sentence
+  is_control: false
+  requires:
+    - distant_pairing

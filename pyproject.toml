@@ -1,0 +1,64 @@
+[project]
+name = "litdepth-bench"
+version = "0.1.0"
+description = "Measuring the literature-depth dependence of perturbation prediction models"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+
+dependencies = [
+    "numpy>=1.24",
+    "pandas>=2.0",
+    "scipy>=1.10",
+    "pyyaml>=6.0",
+    "statsmodels>=0.14",
+]
+
+[project.optional-dependencies]
+# Model inference. Heavy; not needed for strata construction, metrics, or stats.
+model = [
+    "torch>=2.2",
+    "transformers>=4.44",
+    "accelerate>=0.30",
+    "safetensors>=0.4",
+    "huggingface_hub>=0.23",
+]
+# Faster batched generation.
+serve = ["vllm>=0.5"]
+# Single-cell data loading.
+sc = ["anndata>=0.10", "h5py>=3.10", "scanpy>=1.10"]
+# VCC leaderboard metrics.
+celleval = ["cell-eval"]
+plot = ["matplotlib>=3.8"]
+dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.5"]
+
+[project.scripts]
+litdepth = "litdepth.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "slow: requires model weights or large downloads",
+    "gpu: requires a CUDA device",
+    "network: hits the network",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+# E501: line length is handled by the formatter.
+# B905: every zip() call site in this package validates its operand lengths
+#       explicitly first, with an error message naming the two quantities —
+#       which is more useful than zip's own ValueError.
+ignore = ["E501", "B905"]

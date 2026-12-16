@@ -1,0 +1,9 @@
+# Arm 9 — near_neighbour
+# Our symbol, a same-family gene's description.
+
+arm:
+  id: "9"
+  name: near_neighbour
+  is_control: false
+  requires:
+    - near_pairing

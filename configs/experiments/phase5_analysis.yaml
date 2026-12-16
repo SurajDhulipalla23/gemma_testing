@@ -1,0 +1,25 @@
+# Phase 5 — fit the statistical model, build both headline panels.
+include:
+  - ../base.yaml
+
+experiment:
+  name: phase5_analysis
+  phase: 5
+
+analysis:
+  runs:
+    - runs/phase3_main
+    - runs/phase4_comparisons
+  # Run the headline analysis twice (PROJECT_SPEC.md §4.3). If they disagree, both
+  # are reported and the disagreement is stated.
+  adjusted_regression: true
+  matched_bins: true
+  n_effect_size_bins: 10
+  rich_quantile: 0.75
+  thin_quantile: 0.25
+  holm_correct_arm_family: true
+
+figures:
+  headline_panel: true          # arm curves vs literature depth, TDL shaded
+  lds_panel: true               # fitted slope per model class
+  sensitivity_tables: true

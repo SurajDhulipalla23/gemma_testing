@@ -1,0 +1,33 @@
+# Phase 2 — 100-perturbation pilot across all nine arms.
+include:
+  - ../base.yaml
+  - ../datasets/replogle.yaml
+
+experiment:
+  name: phase2_pilot
+  phase: 2
+
+pilot:
+  n_perturbations: 100
+  # Stratified to span the literature-depth range, not sampled uniformly.
+  stratify_by: depth_year
+  n_strata: 5
+  # Repeated generations for a subset, to measure the temperature-0.7 sampling spread.
+  variance_probe:
+    n_perturbations: 10
+    n_repeats: 8
+
+arms: ["1", "2", "3", "4", "5a", "5b", "6", "7", "8", "9"]
+
+gates:
+  # If arm 7 collapses, the surgery is confounded -> pivot (PROJECT_SPEC.md §3.2).
+  paraphrase_collapse_pivot: true
+  placeholder_sensitivity: [GENE_A7, "[MASKED_GENE]", "the target gene"]
+  report_scrub_leakage: true
+  manual_audit_n: 50
+
+power:
+  target_power: 0.8
+  alpha: 0.05
+  # Smallest arm-1-minus-arm-4 gap worth detecting, in Pearson Δ units.
+  minimum_effect: 0.03

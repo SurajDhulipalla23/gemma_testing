@@ -1,0 +1,163 @@
+"""Prompt template: the format whose silent mismatch would invalidate everything."""
+
+from __future__ import annotations
+
+import numpy as np
+import pytest
+
+from litdepth.prompts.template import (
+    CELLGEMMA_E4B,
+    GENETIC_PREFIX,
+    PREAMBLE_PREFIX,
+    PREAMBLE_SUFFIX,
+    PromptTemplate,
+    TemplateVerificationError,
+    extract_preamble_from_text,
+    load_preamble,
+    parse_output,
+    top_genes,
+    verify_template,
+)
+
+
+class TestPreambleIntegrity:
+    """The preamble must come from the model distribution, never from a guess."""
+
+    def test_rejects_empty_preamble(self):
+        with pytest.raises(TemplateVerificationError, match="preamble is empty"):
+            PromptTemplate(preamble="   ")
+
+    def test_rejects_wrong_prefix(self):
+        with pytest.raises(TemplateVerificationError, match="does not start with"):
+            PromptTemplate(preamble=f"Predict the response. {PREAMBLE_SUFFIX}")
+
+    def test_rejects_wrong_suffix(self):
+        with pytest.raises(TemplateVerificationError, match="does not end with"):
+            PromptTemplate(preamble=f"{PREAMBLE_PREFIX} to the thing.")
+
+    def test_accepts_recorded_fragments(self):
+        text = f"{PREAMBLE_PREFIX} in some documented way {PREAMBLE_SUFFIX}"
+        assert PromptTemplate(preamble=text).preamble == text
+
+    def test_load_preamble_refuses_to_guess(self, tmp_path):
+        with pytest.raises(TemplateVerificationError, match="could not recover"):
+            load_preamble(tmp_path)
+
+    def test_load_preamble_from_file(self, tmp_path):
+        text = f"{PREAMBLE_PREFIX} to the data {PREAMBLE_SUFFIX}"
+        (tmp_path / "preamble.txt").write_text(text + "\n")
+        assert load_preamble(tmp_path) == text
+
+    def test_extract_from_readme_assignment(self):
+        text = f'PREAMBLE = "{PREAMBLE_PREFIX} to the data {PREAMBLE_SUFFIX}"'
+        got = extract_preamble_from_text(text)
+        assert got is not None and got.startswith(PREAMBLE_PREFIX)
+
+    def test_preamble_hash_is_stable(self, template):
+        assert template.preamble_sha256 == PromptTemplate.for_testing().preamble_sha256
+
+
+class TestRendering:
+    def test_recorded_structure_matches(self, template):
+        for key, expected in CELLGEMMA_E4B.items():
+            assert getattr(template, key) == expected
+
+    def test_field_order_and_separators(self, template):
+        prompt = template.render(f"{GENETIC_PREFIX} a sentence.", ["AAA", "BBB"], ["CCC"])
+        expected = (
+            f"{template.preamble}\n\n"
+            f"{GENETIC_PREFIX} a sentence.\n\n"
+            "Source: AAA BBB\n\n"
+            "Mean Global prediction: CCC\n"
+            "Target: "
+        )
+        assert prompt == expected
+
+    def test_ends_with_target_and_trailing_space(self, template):
+        prompt = template.render("x", ["A"], ["B"])
+        assert prompt.endswith("Target: ")
+
+    def test_chat_wrapper(self, template):
+        wrapped = template.wrap_chat("BODY")
+        assert wrapped == "<bos><|turn>user\nBODY<turn|>\n<|turn>model\n"
+
+    def test_round_trip_recovers_fields(self, template):
+        prompt = template.render("PERT TEXT", ["A", "B"], ["C", "D"])
+        fields = template.split_fields(prompt)
+        assert fields["perturbation"] == "PERT TEXT"
+        assert fields["source"] == "A B"
+        assert fields["mean_global"] == "C D"
+        assert fields["preamble"] == template.preamble
+
+    def test_empty_perturbation_text_rejected(self, template):
+        with pytest.raises(ValueError, match="non-empty"):
+            template.render("", ["A"], ["B"])
+
+    def test_verify_template_passes(self, template):
+        assert verify_template(template)["source_label"] == "Source:"
+
+    def test_verify_detects_structural_drift(self, template):
+        drifted = PromptTemplate.for_testing(source_label="source:")
+        with pytest.raises(TemplateVerificationError, match="source_label"):
+            verify_template(drifted)
+
+    def test_verify_detects_byte_difference_from_reference(self, template):
+        genes = ["AAA", "BBB", "CCC"]
+        reference = template.render(f"{GENETIC_PREFIX} test sentence.", genes, genes) + " "
+        with pytest.raises(TemplateVerificationError, match="byte-identical"):
+            verify_template(template, reference_render=reference, sample_genes=genes)
+
+
+class TestTopGenes:
+    def test_ranks_descending_and_uppercases(self):
+        assert top_genes([1.0, 5.0, 3.0], ["a", "b", "c"], k=3) == ["B", "C", "A"]
+
+    def test_excludes_non_positive(self):
+        assert top_genes([2.0, 0.0, -1.0], ["a", "b", "c"], k=5) == ["A"]
+
+    def test_truncates_to_k(self):
+        assert len(top_genes([5, 4, 3, 2, 1], list("abcde"), k=2)) == 2
+
+    def test_ties_broken_stably_by_gene_order(self):
+        assert top_genes([1.0, 1.0, 1.0], ["a", "b", "c"], k=3) == ["A", "B", "C"]
+
+    def test_length_mismatch_rejected(self):
+        with pytest.raises(ValueError, match="length mismatch"):
+            top_genes([1.0, 2.0], ["a"], k=1)
+
+    def test_rejects_2d(self):
+        with pytest.raises(ValueError, match="1-D"):
+            top_genes(np.ones((2, 2)), ["a", "b"], k=1)
+
+
+class TestParseOutput:
+    def test_signs_and_order(self):
+        parsed = parse_output("+MYC -TP53 +KRAS")
+        assert parsed.up == ["MYC", "KRAS"]
+        assert parsed.down == ["TP53"]
+
+    def test_uppercases(self):
+        assert parse_output("+myc").up == ["MYC"]
+
+    def test_drops_tokens_outside_universe(self):
+        parsed = parse_output("+MYC +NOTAGENE", ["MYC"])
+        assert parsed.up == ["MYC"]
+        assert parsed.dropped == ["+NOTAGENE"]
+
+    def test_drops_unsigned_tokens(self):
+        parsed = parse_output("MYC +TP53")
+        assert parsed.up == ["TP53"]
+        assert parsed.dropped == ["MYC"]
+
+    def test_bare_sign_is_dropped(self):
+        assert parse_output("+ -").dropped == ["+", "-"]
+
+    def test_ranks_report_position_within_own_list(self):
+        ranks = parse_output("+A +B -C").ranks()
+        assert ranks["A"] == (0, True)
+        assert ranks["B"] == (1, True)
+        assert ranks["C"] == (0, False)
+
+    def test_empty_output(self):
+        parsed = parse_output("")
+        assert parsed.n_total == 0

@@ -1,0 +1,9 @@
+# Arm 3 — sentence_only
+# Identity scrubbed from the sentence.
+
+arm:
+  id: "3"
+  name: sentence_only
+  is_control: false
+  requires:
+    - scrubbing

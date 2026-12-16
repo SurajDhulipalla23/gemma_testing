@@ -1,0 +1,194 @@
+# Deviations from PROJECT_SPEC.md
+
+Every departure from the spec as written, with a reason and a date. Entries added before
+the preregistration freeze are design clarifications; entries added after the freeze are
+protocol deviations and are flagged as such.
+
+All entries below are **pre-freeze**: they arose while building the harness, from
+reading the `google/cellgemma-e4b` model card, and before any evaluation was run.
+
+---
+
+## 1. The arms manipulate one prompt field, not two
+
+**Date:** 2026-12-15
+**Spec reference:** §3, the arm table's "Symbol token" and "Knowledge sentence" columns.
+
+The spec tabulates each arm as an independent pair of fields. The reference
+implementation has no such pair. For a genetic perturbation the description is the
+single string `Gene knockdown: <kg sentence>`, and the gene symbol appears *inside* that
+sentence rather than in a field of its own.
+
+The nine arms are therefore implemented as nine constructions of that one field
+(`litdepth.prompts.arms`), preserving each arm's stated intent. In particular:
+
+- arm 5a ("correct symbol, wrong sentence") = the partner's sentence with the partner's
+  identity replaced by **our** symbol;
+- arm 5b ("wrong symbol, correct sentence") = our sentence with our identity replaced by
+  the **partner's** symbol.
+
+**Why this is conservative:** it removes a degree of freedom rather than adding one.
+There was never a separable symbol field to manipulate, so the original two-column
+reading was not implementable at all.
+
+---
+
+## 2. "Log literature depth" vs "year of first annotation"
+
+**Date:** 2026-12-15
+**Spec reference:** §4.1 (primary axis = annotation year) vs §6.3 (regressor =
+`log_literature_depth`).
+
+A year is not a log-scaled quantity, so these two cannot be the same column. Rather than
+silently reconciling them, the strata table emits both — `depth_year` and
+`log_pub_count` — and the regression standardises whichever the config names as primary,
+so slopes are reported per SD of depth and are comparable across axes.
+
+The preregistration names `depth_year` as primary (§3.1) and reports `log_pub_count` as
+the secondary axis, matching §4.1's stated intent.
+
+---
+
+## 3. `(1 | dataset)` with three datasets
+
+**Date:** 2026-12-15
+**Spec reference:** §6.3.
+
+The spec specifies a random intercept for dataset, but the study has three datasets. A
+variance component estimated from three levels is badly determined and frequently
+collapses to a boundary estimate of zero, which then understates standard errors on
+everything varying between datasets.
+
+`dataset` therefore enters as **fixed** effects by default. The spec-literal random-effect
+fit is implemented (`dataset_effect="random"`) and is reported alongside, so the choice
+is visible rather than assumed.
+
+---
+
+## 4. The decoder *does* have a side channel — but it carries no gene identity
+
+**Date:** 2026-12-15
+**Spec reference:** §1.2 ("if the decoder takes any side-channel gene identity, the design
+must be revised"), §8 Phase 0, §12 (redesign trigger).
+
+The spec's Phase 0 check asks whether the `ExpressionDecoder` "receives only the ranked
+gene list and no side-channel gene identity". As documented on the model card, the answer
+is **not** a simple yes:
+
+- The decoder receives, per listed gene, a feature row
+  `[is_up, rank, len(up), len(down)] + task_one_hot` (12 dims) — derived purely from the
+  language model's output; **and**
+- `control_expression`, the per-gene value of `max(0, control_expr + mean_delta_global)`
+  — a genuine side channel from the control cell and the dataset-wide mean shift.
+
+Crucially, **perturbed-gene identity is not an input**. The gene index is used only to
+place outputs and read baseline values.
+
+**Design implication: the prompt-surgery design holds without revision**, conditional on
+one load-bearing requirement — `control_expression` must be byte-identical across arms
+for a given cell. That requirement is now *enforced*, not merely intended:
+`litdepth.eval.runner.ArmSweep` fingerprints the context fields per cell and aborts if any
+arm perturbs them, and `CellGemmaPredictor` records the baseline fingerprint on every
+prediction.
+
+The redesign trigger in §12 is therefore **not** fired. Recorded in machine-readable form
+by `litdepth.models.audit_decoder_inputs()`.
+
+---
+
+## 5. Arm 4 uses one fixed placeholder for every gene
+
+**Date:** 2026-12-15
+**Spec reference:** §3 arm 4 ("arbitrary token (`GENE_A7`)"), §3.1 (placeholder
+sensitivity).
+
+An early implementation assigned each gene a placeholder drawn deterministically from a
+pool of five tokens. That is wrong: a per-gene token carries roughly two bits about which
+gene is being perturbed, which is exactly the information arm 4 exists to remove.
+
+Arm 4 (and arm 6) now use a **single** fixed token for every gene. Placeholder
+sensitivity is assessed by re-running the affected arms end to end with a different token,
+not by varying the token within a run.
+
+---
+
+## 6. Pearson Δ aggregation is not defined by the model card
+
+**Date:** 2026-12-15
+**Spec reference:** §6.1 ("computed exactly as the model card computes it").
+
+The model card reports "Pearson Δ" without stating whether the correlation is computed
+per perturbation and then averaged, or pooled across all (perturbation, gene) pairs. The
+two give materially different numbers.
+
+Both are implemented. The default is per-perturbation averaging, which is consistent with
+the card's ± spread being computed across perturbations. **Phase 0 pins the choice
+empirically**: whichever reproduces the card's values is adopted, and the decision is
+recorded here before Phase 3 begins. Neither is selected after seeing arm results.
+
+---
+
+## 7. Generation is stochastic, which the compute budget did not account for
+
+**Date:** 2026-12-15
+**Spec reference:** §10 (budget of ~1 generation per perturbation × cell × arm).
+
+The model card's reference settings are `do_sample=True, temperature=0.7`. A single
+generation is therefore a **draw**, not a prediction, and arm differences smaller than the
+sampling spread are not measurable at one sample per cell.
+
+`CellGemmaConfig.n_samples` exists for this, and the Phase 2 pilot measures the
+per-generation spread and converts it to a variance-inflation factor
+(`litdepth.stats.power.sampling_variance_inflation`). The spec's budget estimate should be
+read as a lower bound; the pilot decides the multiplier.
+
+Per §10's own guidance, spend extra budget on more perturbations rather than more cells —
+but `n_samples` is not the same trade-off and must be set from the measured spread.
+
+---
+
+## 8. The combinatorial-perturbation separator is unverified
+
+**Date:** 2026-12-15
+**Spec reference:** §5 (Norman doubles bonus analysis).
+
+The model card states that a combinatorial knockdown is given as "two `Gene knockdown:`
+entries in a row" but does not specify the separator between them. The builder defaults to
+a single newline and **flags every combo-perturbation arm with an explicit note**. No
+Norman doubles result should be trusted until the separator is confirmed against reference
+inference at Phase 0.
+
+---
+
+## 9. Scrubbing: common-word aliases
+
+**Date:** 2026-12-15
+**Spec reference:** §3.1 (scrub symbol, aliases, previous symbols and protein name,
+case-insensitively).
+
+Many HGNC aliases are ordinary English words (`SET`, `MAX`, `REST`, `CAT`, `IMPACT`,
+`CAMP`). Scrubbing those case-insensitively mangles unrelated clauses and would turn arm 3
+into a nonsense-text arm rather than a no-identity arm — which would confound it with arm
+8, the scramble control.
+
+Such aliases are therefore scrubbed only where they appear in symbol case (all-caps), and
+every skipped occurrence is recorded on the scrub result so the rate is reportable. The
+**official symbol itself is always scrubbed case-insensitively**, even when it is a common
+word, because it is the thing arm 3 exists to remove.
+
+---
+
+## 10. Spelled-out items the spec left to implementation
+
+**Date:** 2026-12-15
+
+- **Date-censored publication counts** (§4.1 axis 2) require a PMID → year map, which
+  `gene2pubmed` does not carry. `publication_counts` raises rather than silently returning
+  uncensored counts, which would quietly invalidate the temporal analysis.
+- **GO slim** (§3.1 pairing constraint) — no official slim file is assumed; a pragmatic
+  per-gene coarse category is derived from GOA and used *only* to require that two paired
+  genes differ. An official `goslim_generic` mapping should replace it when available.
+- **Dropped arms** — a perturbation lacking a paraphrase, a pairing partner or a sentence
+  is dropped from the affected arm only, and all arm contrasts are computed on the
+  intersection of perturbations present in every arm compared
+  (`paired_bootstrap(require_complete=True)`).

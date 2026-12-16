@@ -1,0 +1,12 @@
+# Virtual Cell Challenge (H1 hESC) — secondary.
+# Enables Arc cell-eval metrics (PDS, DES, MAE) for leaderboard comparability.
+# Too few perturbations for the literature-depth curve on its own.
+dataset:
+  name: vcc
+  decoder: vcc
+  cell_lines: [H1]
+  path: data/perturbation/vcc
+  split: unseen_perturbation
+  in_distribution: false
+  role: secondary
+  report_cell_eval: true

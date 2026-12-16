@@ -1,0 +1,8 @@
+# Arm 8 — scramble
+# CONTROL: word order destroyed, token bag preserved.
+
+arm:
+  id: "8"
+  name: scramble
+  is_control: true
+  requires: []

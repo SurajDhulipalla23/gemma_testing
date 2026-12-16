@@ -1,0 +1,9 @@
+# Arm 7 — paraphrase
+# CONTROL: semantics-preserving rewrite. Decides interpretability.
+
+arm:
+  id: "7"
+  name: paraphrase
+  is_control: true
+  requires:
+    - paraphrase

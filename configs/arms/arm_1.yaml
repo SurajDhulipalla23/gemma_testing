@@ -1,0 +1,8 @@
+# Arm 1 — full
+# Stock condition. Must be byte-identical to reference inference.
+
+arm:
+  id: "1"
+  name: full
+  is_control: false
+  requires: []

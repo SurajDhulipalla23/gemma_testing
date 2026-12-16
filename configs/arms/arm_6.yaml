@@ -1,0 +1,10 @@
+# Arm 6 — family_truncated
+# Anonymized symbol plus a coarse class only.
+
+arm:
+  id: "6"
+  name: family_truncated
+  is_control: false
+  requires:
+    - placeholder
+    - coarse_class

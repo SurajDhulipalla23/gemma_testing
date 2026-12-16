@@ -1,0 +1,9 @@
+# Arm 4 — anonymized
+# No identity, no description. The literature-thin simulation.
+
+arm:
+  id: "4"
+  name: anonymized
+  is_control: false
+  requires:
+    - placeholder

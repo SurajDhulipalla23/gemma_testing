@@ -1,0 +1,266 @@
+# Preregistration — Literature-Depth Dependence of Perturbation Prediction Models
+
+**Status:** DRAFT — not yet frozen.
+**Freeze condition:** this document is committed and tagged at the end of Phase 2, after
+the pilot has supplied variance estimates and before any Phase 3 evaluation is executed
+(PROJECT_SPEC.md §8).
+**Primary model under test:** `google/cellgemma-e4b`
+**Harness:** `litdepth-bench`, this repository.
+
+> Nothing below may be changed after the freeze tag. Any later change goes in
+> `deviations.md` with a reason and a date.
+
+---
+
+## 0. Freeze checklist
+
+The following must be true before tagging. Each is checked by a script, not by
+assertion.
+
+| # | Gate | Checked by | Status |
+|---|------|-----------|--------|
+| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ |
+| 2 | Prompt template verified byte-identical to the reference pipeline | `litdepth.prompts.verify_template` | ☐ |
+| 3 | `ExpressionDecoder` reconstruction verified numerically | `litdepth.models.verify_decoder_numerics` | ☐ |
+| 4 | Decoder side-channel audit recorded | `litdepth.models.audit_decoder_inputs` | ☐ |
+| 5 | Pearson Δ aggregation pinned to whichever reproduces the card | §4.1 below | ☐ |
+| 6 | Strata table built, sanity checks pass | `scripts/build_strata.py` | ☐ |
+| 7 | Scrubbing leakage rate measured and reported | `litdepth.prompts.audit_leakage` | ☐ |
+| 8 | Placeholder tokenization checked on the real tokenizer | `ArmBuilder.check_placeholder_tokenization` | ☐ |
+| 9 | Paraphrase validation summary passes (arm 7) | `litdepth.prompts.ParaphraseValidator` | ☐ |
+| 10 | Power analysis run from pilot variance | `scripts/run_pilot.py` | ☐ |
+
+**If gate 1 fails, the project stops at Phase 0 and diagnoses. No arm work proceeds on
+an unverified pipeline.**
+
+---
+
+## 1. Hypothesis
+
+How much of CellGemma's perturbation-prediction accuracy is carried by literature-derived
+prior knowledge about the perturbed gene, versus by modelling of the cell's
+transcriptional state?
+
+The primary quantity is the **literature-depth slope (LDS)**: the slope of predictive
+accuracy (as a delta over the mean-shift baseline) regressed on standardised literature
+depth of the perturbed gene, adjusted for true effect size, baseline expression,
+essentiality and network hub degree.
+
+**A negative result is a publishable result.** If arm 4 matches arm 1, the finding is
+that CellGemma's perturbation skill does not depend on gene-level prior knowledge, which
+contradicts the prevailing critique. The paper is written either way.
+
+---
+
+## 2. Arms (frozen)
+
+Nine arms. All share an identical prompt except the perturbation description. `Source:`
+and `Mean Global prediction:` are held byte-identical per cell across arms; the runner
+fingerprints them and aborts if they differ.
+
+| # | Arm | Construction of the perturbation description |
+|---|-----|---------------------------------------------|
+| 1 | Full (stock) | `Gene knockdown: <kg sentence>` verbatim |
+| 2 | Symbol-only | `Gene knockdown: <SYMBOL>` |
+| 3 | Sentence-only | `Gene knockdown: <kg sentence, identity scrubbed>` |
+| 4 | Anonymized | `Gene knockdown: <fixed neutral placeholder>` |
+| 5a | Mismatched sentence | distant partner's sentence, its identity replaced by OUR symbol |
+| 5b | Mismatched symbol | our sentence, our identity replaced by the PARTNER's symbol |
+| 6 | Family-truncated | `Gene knockdown: <placeholder> is <coarse class>.` |
+| 7 | **Paraphrase control** | `Gene knockdown: <paraphrase>`, symbol preserved exactly |
+| 8 | **Scramble control** | `Gene knockdown: <word order shuffled>` |
+| 9 | Near-neighbour swap | same-family partner's sentence, identity replaced by OUR symbol |
+
+Arms 7 and 8 are controls and are not optional. See `deviations.md` §1 for why the arms
+are constructions of a single field rather than of two independent fields.
+
+**Pairing.** Arms 5a/5b use a seeded permutation constrained to different GO slim
+category *and* STRING distance ≥ 3 at combined_score ≥ 700. Arm 9 uses a seeded pairing
+constrained to a shared family label. Both are computed once over the union gene set,
+persisted to `artifacts/pairings/`, and held identical across all datasets. Seed:
+`20260101`.
+
+**Placeholders.** Arm 4 uses one fixed token for every gene. The primary run uses
+`GENE_A7`; sensitivity is assessed by re-running arms 3/4/6 with `[MASKED_GENE]` and
+`the target gene`, reported as a sensitivity table. If results swing on placeholder
+choice, that is reported as a finding.
+
+**Perturbations dropped from an arm** (no paraphrase, no pairing partner, no sentence)
+are dropped from *that arm only* and recorded. All arm contrasts are computed on the
+intersection of perturbations present in every arm compared.
+
+---
+
+## 3. Literature-depth strata (frozen)
+
+### 3.1 Primary axis
+
+**`depth_year`** — the year of the gene's first experimental GO annotation (evidence
+codes `EXP`, `IDA`, `IPI`, `IMP`, `IGI`, `IEP`), from the GOA human GAF file, pinned
+release. High-throughput codes (`HTP`, `HDA`, `HMP`, `HGI`, `HEP`) are **excluded** from
+the primary axis; a gene first annotated only by a genome-wide screen is the
+literature-thin case of interest. Their inclusion is a preregistered sensitivity
+analysis.
+
+### 3.2 Secondary axes (all computed, reported)
+
+1. `log_pub_count` — `log1p` of distinct PMIDs per gene (NCBI `gene2pubmed`, tax 9606).
+2. `tdl` / `tdl_rank` / `is_tdark` — Pharos Target Development Level. `Tdark` is the
+   operational definition of literature-thin and appears in the headline figure.
+3. `has_kg_sentence`, `kg_sentence_chars`, `kg_sentence_tokens` — description
+   availability and length, measured on the model's own `kg_sentences.json`.
+4. `wikicrow_present`, `wikicrow_chars` — reported **only if** the corpus is obtainable;
+   otherwise reported as unavailable, never imputed.
+
+Because the spec names a year as the primary axis but writes the regressor as a log
+quantity, both are emitted and the regression uses standardised depth. See
+`deviations.md` §2.
+
+### 3.3 Temporal claims
+
+No gene is claimed to be unseen. The pretraining cutoff is not published. Annotation
+year is used as a **continuous covariate**, which needs no cutoff claim. A conservative
+`recent_annotation` stratum is reported as *suggestive only*, with the caveat stated in
+the abstract, not buried. A hard temporal split is added only if a pretraining snapshot
+date becomes determinable, and then reported separately.
+
+### 3.4 Confounders (all adjusted for)
+
+| Confounder | Column | Role |
+|---|---|---|
+| True effect size | `effect_size` (L2 norm of observed LFC) | covariate **and** matched-bin variable |
+| Baseline expression | `baseline_expression` (control mean of the perturbed gene) | covariate |
+| Essentiality | `gene_effect`, `common_essential` | covariate and stratum |
+| Network hub status | `log1p_string_degree` (threshold 700) | covariate |
+| Knockdown efficiency | `knockdown_efficiency` where reported | covariate; failed perturbations excluded |
+| Cells per perturbation | `n_cells` | precision weight |
+
+---
+
+## 4. Metrics (frozen)
+
+### 4.1 Primary
+
+**Pearson Δ** on the log-fold-change / residual delta. Aggregation is
+**per-perturbation then averaged** unless Phase 0 shows that pooled aggregation is what
+reproduces the model card, in which case the reproducing definition is adopted and the
+change is recorded in `deviations.md` *before* Phase 3 begins. One of the two is pinned
+at freeze time; neither is chosen after seeing arm results.
+
+### 4.2 Secondary
+
+- Top-k DE gene overlap, k ∈ {50, 100}: Jaccard, recall, signed recall.
+- Direction accuracy on the top-k true DE genes.
+- Arc `cell-eval` metrics (PDS, DES, MAE) for VCC only. Not reimplemented locally; if
+  `cell-eval` is unavailable, they are reported as unavailable.
+
+### 4.3 Reporting rule
+
+Every arm is reported as a **delta over the mean-shift baseline** computed on the same
+split, never raw, because the baseline is supplied to the model in its own prompt. The
+baseline is fitted on training perturbations, never on the evaluation perturbations.
+
+---
+
+## 5. Statistical model (frozen)
+
+```
+metric_delta ~ arm * depth_std
+             + effect_size + baseline_expression + essentiality + hub_degree
+             + C(dataset)
+             + (1 | gene)
+```
+
+- The **`arm × depth_std` interaction is the primary preregistered coefficient**.
+- `depth_std` is the standardised primary depth axis, so slopes are per SD of depth.
+- `dataset` enters as **fixed** effects (3 levels; a variance component from 3 levels is
+  poorly determined). The spec-literal `(1 | dataset)` fit is also reported. See
+  `deviations.md` §3.
+- Confidence intervals come from a **paired bootstrap over perturbations**, 2000
+  replicates, resampling the same perturbations across arms within each replicate.
+  Cells within a perturbation are never resampled independently.
+- Effect sizes with intervals are primary. P-values are secondary and Holm-corrected
+  across the arm family.
+- Heteroskedasticity-robust (HC3) errors for the LDS fits.
+
+### 5.1 Power
+
+The pilot (100 perturbations, all 9 arms) supplies the SD of the **paired** arm-1-minus-
+arm-4 difference and the per-generation sampling spread at temperature 0.7. Required
+perturbation count is computed from those, with the alpha split across the arm family,
+and multiplied by the sampling-variance inflation factor at the chosen `n_samples`.
+Phase 3 does not start until this number is computed and recorded.
+
+---
+
+## 6. Expected readings (written before running)
+
+| Observation | Interpretation |
+|---|---|
+| arm 4 ≈ arm 1 | Identity and description contribute nothing; accuracy comes from cell state and the supplied mean-shift baseline. The literature critique dissolves. |
+| arm 4 ≪ arm 1, arm 7 ≈ arm 1, arm 8 ≪ arm 1 | The model uses the **semantic content** of the gene description. This is the hypothesis. |
+| arm 7 ≪ arm 1 | The model is brittle to prompt formatting; the surgery is confounded. **Pivot** to a formatting-robustness study (different paper). Decision made at the Phase 2 gate. |
+| arm 5a ≪ arm 2 | A wrong description is worse than none: the model trusts text over symbol. Strong evidence for the literature channel. |
+| arm 9 between arm 1 and arm 5a | Knowledge is used in a graded way rather than by exact match. |
+
+### 6.1 Decision rules, stated in advance
+
+- **Phase 2 gate:** if arm 7's mean delta is below arm 1's by more than the arm-1-minus-
+  arm-4 gap, the surgery is confounded and the project pivots per §3.2 of the spec.
+- **Phase 1 gate:** if fewer than 50 literature-thin perturbations with measurable
+  effects exist in Replogle, widen to RPE1 and Norman; if still underpowered, report a
+  bounded negative result.
+- **Redesign trigger:** if the decoder is found to take perturbed-gene identity as an
+  input, the prompt-surgery design is revised before any arm work. (Phase 0 finding: it
+  does not — see `deviations.md` §4.)
+
+---
+
+## 7. Datasets and splits (frozen)
+
+| Dataset | Decoder | Role | Split used |
+|---|---|---|---|
+| Replogle / Nadig (K562, RPE1) | `nadig/replogle` | **Primary** — the headline curve | documented held-out where available |
+| Virtual Cell Challenge (H1 hESC) | `vcc` | Secondary — enables `cell-eval` metrics | documented held-out |
+| Norman 2019 (K562, singles + doubles) | `norman` | Secondary — combination bonus analysis | documented held-out |
+
+Each dataset uses its own decoder; decoders are never crossed. Where no documented
+held-out split exists, results are labelled in-distribution and the paper makes no
+generalization claim.
+
+---
+
+## 8. Comparison models (frozen)
+
+Measured on identical splits and metrics:
+
+1. Mean-shift baseline (slope ≈ flat by construction; sanity anchor).
+2. Closed-form linear operator on control-cell coexpression features (no corpus).
+3. STRING-embedding linear model (**key comparison**).
+4. Curated-knowledge feature baseline (multi-source features + ridge).
+5. One additional scFM with a perturbation head (scGPT or Arc State).
+
+Models 2–4 share one ridge estimator and differ only in features, so slope differences
+are attributable to the knowledge source rather than the fitting procedure. Each model's
+**feature-missing rate** is reported alongside its slope, because a knowledge source with
+no row for thin genes degrades for a reason that is not about modelling.
+
+---
+
+## 9. What would falsify the headline claim
+
+- Arm 7 collapsing (→ formatting confound, not a knowledge channel).
+- Adjusted regression and matched-bin analysis disagreeing in direction (→ both reported,
+  no single headline).
+- The mean-shift baseline itself showing a steep slope (→ the apparent effect is a
+  property of the data, not the model).
+- Scrubbing leakage high enough that arm 3 still identifies most genes (→ arm 3 is
+  uninterpretable and is dropped from the headline).
+
+---
+
+## 10. Seeds and provenance
+
+All seeds are fixed at `20260101` unless a module documents otherwise, and are recorded
+in every output file alongside the config hash, git SHA and model revision. No notebook
+is the source of truth for any number in the paper.

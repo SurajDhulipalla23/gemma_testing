@@ -1,0 +1,13 @@
+# Replogle / Nadig genome-scale CRISPRi (K562, RPE1) — the PRIMARY dataset.
+# Only dataset with enough perturbed genes to span literature depth with power.
+# Budget: the large majority of compute goes here (PROJECT_SPEC.md §5).
+dataset:
+  name: replogle
+  decoder: nadig/replogle
+  cell_lines: [K562, RPE1]
+  path: data/perturbation/replogle
+  # Use the documented held-out split. If absent, the run is labelled
+  # in-distribution and the paper makes no generalization claim.
+  split: unseen_perturbation
+  in_distribution: false
+  role: primary

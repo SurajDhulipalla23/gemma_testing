@@ -1,0 +1,19 @@
+# Phase 3 — the main Replogle sweep, with VCC and Norman secondary.
+include:
+  - ../base.yaml
+  - ../datasets/replogle.yaml
+
+experiment:
+  name: phase3_main
+  phase: 3
+
+arms: ["1", "2", "3", "4", "5a", "5b", "6", "7", "8", "9"]
+
+main:
+  # Set from the Phase 2 power analysis; do not guess.
+  n_perturbations: null
+  secondary_datasets:
+    - ../datasets/vcc.yaml
+    - ../datasets/norman.yaml
+  resumable: true
+  checkpoint_every: 25
