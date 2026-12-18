@@ -205,12 +205,93 @@ The model card names its ten benchmarks but gives **no URLs, accessions or repo 
 for any of them, so these were traced separately. Confidence is marked per row, because
 a mirror is not the same artifact as the release.
 
-| Dataset | Where | Confidence |
-|---|---|---|
-| Norman 2019 CRISPRa (K562) | GEO **GSE133344** | **High** — the accession is in the paper's data-availability statement, and the GEO landing page resolves |
-| Replogle/Nadig K562 (genome-wide) | <https://gwps.wi.mit.edu/> | **Medium** — site resolves; third parties cite `K562_gwps_normalized_bulk_01.h5ad` there, filenames unconfirmed against the source |
-| Replogle RPE1 | same resource; it is the **essential-gene** screen, not genome-wide | **Medium** — note the scope difference before treating it as a like-for-like replication of K562 |
-| Virtual Cell Challenge (H1 hESC) | Arc Virtual Cell Atlas, <https://arcinstitute.org/tools/virtualcellatlas> | **Medium** — Arc states the full 2025 set including held-out test perturbations is downloadable there; no direct file link confirmed |
+**All three are now resolved to actual files, verified 2026-12-18.** Previously two of
+them were recorded at Medium confidence because only a landing page had been checked.
+Filenames, sizes and hosts below were read from the sources themselves.
+
+### Norman 2019 CRISPRa (K562) — GEO `GSE133344`
+
+Confidence: **high**. Accession is in the paper's data-availability statement; the
+supplementary directory lists the files directly.
+
+<https://ftp.ncbi.nlm.nih.gov/geo/series/GSE133nnn/GSE133344/suppl/>
+
+| File | Size | What it is |
+|---|---:|---|
+| `GSE133344_filtered_matrix.mtx.gz` | 1.1 GB | the 10x count matrix |
+| `GSE133344_filtered_genes.tsv.gz` | 259 KB | gene axis |
+| `GSE133344_filtered_barcodes.tsv.gz` | 420 KB | cell axis |
+| `GSE133344_filtered_cell_identities.csv.gz` | 1.9 MB | **the guide assignments** — which cell got which perturbation |
+| `GSE133344_raw_*` | ~1.3 GB | unfiltered equivalents |
+| `GSE133344_RAW.tar` | 10 GB | per-sample raw; not needed |
+
+Take the `filtered_` set: four files, about 1.1 GB. `cell_identities` is the one that
+makes it a perturbation dataset rather than a plain expression matrix.
+
+### Replogle 2022 Perturb-seq (K562 genome-wide, K562 essential, RPE1)
+
+Confidence: **high**, now pinned. `gwps.wi.mit.edu` is a Dash viewer with no file links
+in its HTML, which is why this was unconfirmed. The data itself is a figshare+ deposit:
+
+**`doi:10.25452/figshare.plus.20029387.v1`**, article `20029387`, published 2022-06-09,
+**CC BY 4.0**, 12 files. Every file has a stable `ndownloader.figshare.com` URL and an
+md5 in the figshare API — the same pattern that fixed DepMap (`deviations.md` §19a).
+
+| File | Size | `ndownloader` id |
+|---|---:|---|
+| `K562_gwps_normalized_bulk_01.h5ad` | 0.37 GB | 35773217 |
+| `K562_gwps_raw_bulk_01.h5ad` | 0.37 GB | 35774443 |
+| `K562_essential_normalized_bulk_01.h5ad` | 0.08 GB | 35780870 |
+| `rpe1_normalized_bulk_01.h5ad` | 0.10 GB | 35775512 |
+| `K562_gwps_normalized_singlecell_01.h5ad` | **65.83 GB** | 35774440 |
+| `K562_essential_*_singlecell_01.h5ad` | 10.66 GB each | — |
+| `rpe1_*_singlecell_01.h5ad` | 8.70 GB each | — |
+
+**The bulk files are 180× smaller than the single-cell ones and are probably what this
+project needs.** Scoring is per perturbation: the metric compares a predicted
+perturbation profile against the true one, and the baseline control cells come from the
+snapshot's own `controls_sample.json`, not from these files. Confirm that against the
+split definition before committing to it — if a published figure turns out to be scored
+per cell, the single-cell file is required and this is a 66 GB download.
+
+Mind the three scopes, which are easy to conflate: `K562_gwps` is genome-wide,
+`K562_essential` is the essential-gene subset, and `rpe1` is **RPE1's essential-gene
+screen** — not a genome-wide replication of K562.
+
+### Virtual Cell Challenge 2025 (H1 hESC)
+
+Confidence: **high**, now pinned. Access is a public Google Cloud Storage bucket,
+documented at <https://github.com/ArcInstitute/arc-virtual-cell-atlas>; **CC0 1.0**.
+
+`gs://arc-institute-virtual-cell-atlas/virtual-cell-challenge/2025/`
+
+| Object | Size |
+|---|---:|
+| `train/adata_Training.h5ad` | 15.48 GB |
+| `validation/adata_Validation.h5ad` | 6.93 GB |
+| `test/adata_Test.h5ad` | 11.95 GB |
+| `{train,validation,test}/pert_counts_*.csv`, `gene_names.csv` | < 1 MB each |
+
+34.36 GB of processed data in total. The bucket also holds ~5 TB of raw FASTQ under
+`2025/FASTQ/`, which nothing here needs. It lists anonymously over the JSON API, so the
+contents can be checked without credentials:
+
+```bash
+curl -s "https://storage.googleapis.com/storage/v1/b/arc-institute-virtual-cell-atlas/o?prefix=virtual-cell-challenge/2025/&maxResults=200" \
+  | python3 -c "import json,sys; [print(o['name']) for o in json.load(sys.stdin)['items'] if 'FASTQ' not in o['name']]"
+```
+
+**The held-out test perturbations are public.** That is Arc's choice and it is stated on
+their page, but it means a VCC number from this harness is not a blind evaluation, and
+saying so is part of reporting one. It remains the secondary dataset (`prereg` §7).
+
+### What the Phase 0 gate actually needs
+
+About **1.5 GB**: the Norman `filtered_` set (~1.1 GB) and
+`K562_gwps_normalized_bulk_01.h5ad` (0.37 GB). The gate reproduces Norman "Both Genes
+Seen" and Replogle K562 "Unseen Perturbation"
+(`configs/experiments/phase0_reproduction.yaml`); neither needs RPE1, the VCC, or any
+single-cell file.
 
 **Published splits, not re-derived ones.** Phase 0 reproduces published figures, which
 requires the published split definitions. Several convenient mirrors (HuggingFace
