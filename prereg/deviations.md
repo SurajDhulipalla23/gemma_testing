@@ -720,3 +720,59 @@ Also noted for the loader: Replogle's `obs` index is
 `<n>_<SYMBOL>_<TSS>_<ENSG>`, where `<TSS>` is `P1`, `P2`, `P1P2` **or** one or more
 comma-separated `ENST` accessions, and `<ENSG>` is sometimes the literal string `nan`.
 A regex assuming the `P*` form drops about 650 of 11,258 rows.
+
+## 26. The card's splits are unpublished, and one of them is unreconstructible
+
+**Date:** 2026-12-18
+**Status:** finding; §7's existing fallback activated, gate 1 left to the researcher
+
+Searched for the split definitions behind the two Phase 0 reproduction targets and
+established that they are not public. Full account in `docs/SPLITS.md`; the short
+version is that the 92-page technical report defines the split *taxonomy* precisely
+(§M.2.3, seven regimes) and publishes no split file, seed, or construction
+procedure, and its Code availability statement scopes the release to inference code,
+weights, tokenizer and decoders — which is exactly the snapshot already on disk.
+
+For Nadig/Replogle this is not a missing file but an entangled definition. The
+report quarantines the VCC and Norman test targets into the Nadig/Replogle test
+partition across all four cell lines to stop cross-dataset leakage, so that split is
+defined partly by two other datasets' test sets plus an unpublished held-out
+knockdown pool. It is not reachable from public artifacts.
+
+The nearest published substitutes were found and rejected as equivalents, not as
+references: GEARS supplies Norman's three-tier taxonomy but generates its splits
+from a seed at runtime rather than shipping one, and Arc's PIE publishes canonical
+`unseen_pert` splits for the same four cell lines but on the essential-gene screens,
+in a four-fold structure that does not map onto the card's one row per line, with no
+Norman at all.
+
+**Why this is recorded and not treated as a blocker.** §7 already provided for it:
+"Where no documented held-out split exists, results are labelled in-distribution and
+the paper makes no generalization claim." That clause is now in force for every
+dataset, and §7 has been amended to say so plainly rather than leaving "documented
+held-out where available" to be read optimistically. The LDS does not need a
+held-out split — it needs coverage across the depth axis — so the primary analysis
+is unaffected.
+
+**What it does change.** Gate 1 asks for two card Pearson Δ values reproduced to
+tolerance. Those numbers are not reachable: the splits are unpublished, one is
+unreconstructible, and the report additionally builds its own k = 3 micro-pseudobulks
+from raw counts with OT-matched controls where this project uses the published
+pseudobulks. Gate 1 cannot pass as written. The options are to restate it as a
+format-and-pipeline gate (the five CPU gates plus a demonstration that the pipeline
+produces sane Pearson Δ on a self-defined split), to keep it and record it as
+permanently unmet, or to attempt a labelled reconstruction and report the gap.
+Choosing among them is a preregistration decision for the researcher, so it is not
+made here.
+
+**Consequences already applied.** The genome-wide K562 screen stays primary rather
+than PIE's essential subset, because essential genes are well-studied by
+construction and scoring on them would remove the thin end of the depth axis. Norman
+moves behind the unverified combination prompt format (§8), since all three of its
+card rows are combination tiers and it reports no single-perturbation number.
+
+**Incidental, from the same source:** the report lists WikiCrow among its pretraining
+corpora, which promotes WikiCrow presence from a convenience axis to the most
+mechanistically direct one, and it standardises features against 19,881 canonical
+HGNC symbols with aliases mapped — independently matching the rule §4.1a had already
+frozen.

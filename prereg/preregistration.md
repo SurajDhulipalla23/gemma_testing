@@ -19,7 +19,7 @@ assertion.
 
 | # | Gate | Checked by | Status |
 |---|------|-----------|--------|
-| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ needs GPU |
+| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ **cannot pass as written** — splits unpublished, see deviations §26 |
 | 2 | Prompt template verified byte-identical to the reference pipeline | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
 | 2b | `top_genes` reproduces the reference ranking on the shipped control cells | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
 | 3 | `ExpressionDecoder` reconstruction verified numerically | `scripts/capture_decoder_reference.py` + `tests/test_models.py` | ☑ 2026-12-18 |
@@ -292,10 +292,10 @@ Phase 3 does not start until this number is computed and recorded.
 
 | Dataset | Decoder | Role | Split used |
 |---|---|---|---|
-| Replogle / Nadig K562 | `k562` | **Primary** — the headline curve | documented held-out where available |
-| Replogle / Nadig RPE1 | `rpe1` | Replication of the primary in a second cell line | documented held-out where available |
-| Virtual Cell Challenge (H1 hESC) | `vcc` | Secondary — enables `cell-eval` metrics | documented held-out |
-| Norman 2019 (K562, singles + doubles) | `norman` | Secondary — combination bonus analysis | documented held-out |
+| Replogle / Nadig K562 | `k562` | **Primary** — the headline curve | none published; in-distribution |
+| Replogle / Nadig RPE1 | `rpe1` | Replication of the primary in a second cell line | none published; in-distribution |
+| Virtual Cell Challenge (H1 hESC) | `vcc` | Secondary — enables `cell-eval` metrics | public VCC split |
+| Norman 2019 (K562, singles + doubles) | `norman` | Secondary — blocked on the combination format (§8) | none published; in-distribution |
 
 Each dataset uses its own decoder; decoders are never crossed. The snapshot ships one
 decoder per Perturb-seq cell line (`hepg2`, `jurkat`, `k562`, `rpe1`) and no combined
@@ -306,6 +306,22 @@ disagreement between them is reported rather than pooled away.
 
 Where no documented held-out split exists, results are labelled in-distribution and the
 paper makes no generalization claim.
+
+**That clause is in force for every dataset except VCC.** The splits behind the model
+card's numbers are not published, and the Nadig/Replogle one is not reconstructible
+even in principle, because its test partition is defined partly by the VCC and Norman
+test sets (deviations §26; the search is recorded in `docs/SPLITS.md`). This costs the
+primary analysis nothing: the LDS regresses per-perturbation accuracy on literature
+depth, so it needs coverage across the depth axis, not unseen perturbations. It does
+mean no generalization claim is made anywhere in the paper on the strength of these
+datasets, and that any comparison to a card number is labelled a reconstruction rather
+than a reproduction.
+
+For the same reason the **genome-wide** K562 screen is the primary, not the
+essential-gene subset used by Arc's PIE benchmark. Essential genes are well-studied
+close to by construction, so restricting to them would remove the thin end of the
+depth axis, which is the end the slope is measured on. The essential screen is kept
+on disk for reproduction attempts only.
 
 ---
 

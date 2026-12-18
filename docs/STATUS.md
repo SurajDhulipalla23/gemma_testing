@@ -16,7 +16,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | **Yes** | nothing |
 | 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
-| 0 | `litdepth reproduce` | Partly — 5 of 11 gates | a GPU, and the published splits |
+| 0 | `litdepth reproduce` | Partly — 5 of 11 gates | a GPU; gate 1 cannot pass (no published splits) |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
 | 4 | `litdepth compare` | No | Phase 3 predictions + STRING/DepMap |
@@ -161,10 +161,19 @@ every later phase exits.
 3. ~~Norman and Replogle K562~~ **downloaded 2026-12-18, 1.4 GB**, digests in
    `docs/dataset_digests.sha256`. The gate needs far less than expected: the Norman
    `filtered_` set (1.1 GB) and one 0.37 GB Replogle bulk file, not the 66 GB
-   single-cell matrix. Both parse. What is still missing is the **published split
-   definitions** — "Both Genes Seen" and "Unseen Perturbation" are the card's labels and
-   neither file carries them, so the splits have to be sourced or reconstructed from the
-   papers before the gate can score anything.
+   single-cell matrix. Both parse. The **essential-gene** K562 screen was added
+   2026-12-18 as well (80 MB) for reproduction attempts, though the genome-wide screen
+   stays primary.
+5. ~~The published split definitions~~ **searched 2026-12-18: they do not exist.** The
+   92-page technical report defines the split taxonomy precisely but ships no split
+   file, seed or procedure, and its Code availability statement scopes the public
+   release to inference code, weights, tokenizer and decoders — the snapshot already on
+   disk. The Nadig/Replogle split is worse than missing: its test partition is defined
+   partly by the VCC and Norman test sets, so it is unreconstructible from public
+   artifacts. **Gate 1 therefore cannot pass as written.** Preregistration §7's existing
+   in-distribution fallback is now in force, which leaves the LDS itself unaffected —
+   the slope needs depth coverage, not unseen perturbations. Full account in
+   [`docs/SPLITS.md`](SPLITS.md); decision recorded as deviations §26.
 4. ~~**Reference captures**~~ **resolved 2026-12-18, all three.** The preamble is in the
    card's code block; the stock prompt is reproduced byte-for-byte by gate 2; and the
    decoder's wiring is settled by the card's own class definition and verified to 1.8e-06
@@ -197,7 +206,10 @@ size.
 
 Needs Phase 3's predictions, plus STRING and DepMap for the curated-feature model. The
 comparison models must be scored on **identical splits** to CellGemma, which is why this
-phase reads Phase 3's artifacts rather than re-selecting perturbations.
+phase reads Phase 3's artifacts rather than re-selecting perturbations. Since no
+published split exists (deviations §26), "identical" means identical to the split this
+project defines and freezes, which makes reading Phase 3's artifacts the only way to
+guarantee it.
 
 ### Phase 5 — analysis and figures
 

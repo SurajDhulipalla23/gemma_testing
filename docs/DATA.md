@@ -239,10 +239,17 @@ makes it a perturbation dataset rather than a plain expression matrix.
   rather than silently left unlabelled. Columns:
   `cell_barcode, guide_identity, read_count, UMI_count, coverage, gemgroup, good_coverage,
   number_of_cells`.
-* `guide_identity` encodes both guide positions joined by `__`, e.g.
-  `ARID1A_NegCtrl0__ARID1A_NegCtrl0` for a single (the gene paired with a negative
-  control). This is the dataset's *label* separator and says nothing about the prompt
-  separator for combinations, which remains unverified (`deviations.md` §8).
+* `guide_identity` is the guide pair repeated twice around `__`: `<A>_<B>__<A>_<B>`,
+  e.g. `ARID1A_NegCtrl0__ARID1A_NegCtrl0` for a single (the gene paired with a negative
+  control) and `SET_KLF1__SET_KLF1` for a double. Each of the two slots is either a gene
+  symbol or `NegCtrlN`. This is the dataset's *label* separator and says nothing about
+  the prompt separator for combinations, which remains unverified (`deviations.md` §8).
+* **630 cells have two halves that differ**, so the repetition cannot be assumed and the
+  loader needs an explicit rule for them. Parsed inventory: **105 distinct singles, 131
+  distinct doubles, 11,855 control cells**, and all 73 genes appearing in doubles are
+  also assayed as singles. Because the card reports Norman only in combination tiers,
+  having this data does not unblock Norman — the combination prompt format does
+  (`SPLITS.md` §4).
 
 ### Replogle 2022 Perturb-seq (K562 genome-wide, K562 essential, RPE1)
 
@@ -346,6 +353,32 @@ datasets, `pertpy` loaders, `scperteval`'s preprocessed bucket) carry *someone e
 preprocessing, which is a different artifact: if a reproduced figure misses, a third-party
 normalisation is an unfalsifiable explanation for the miss. Use them for development if
 you like; do not use them for the gate.
+
+> **Superseded 2026-12-18 — the published splits do not exist.** Searched to the
+> primary source: the 92-page technical report defines the split taxonomy but ships no
+> split file, seed or construction procedure, and the Nadig/Replogle split is
+> unreconstructible because its test partition is defined partly by the VCC and Norman
+> test sets. Gate 1 cannot pass as written. The paragraph above still states the right
+> principle — do not substitute someone else's preprocessing for a published split —
+> but there is no published split to hold out for. See [`SPLITS.md`](SPLITS.md) and
+> deviations §26. Two further mismatches recorded there: the report builds its own
+> k = 3 micro-pseudobulks from raw counts with OT-matched controls rather than using
+> these `*_normalized_bulk` files, and all three Norman card rows are combination
+> tiers, so Norman is blocked on the unverified combination prompt format.
+
+**On disk as of 2026-12-18.** Both files the gate was specified against, plus the
+essential screen:
+
+| File | Bytes | md5 (figshare) |
+|---|---:|---|
+| `K562_gwps_normalized_bulk_01.h5ad` | 374,587,922 | `a3dfaa94ea8724217f5ecb1e14a5f0c8` |
+| `K562_essential_normalized_bulk_01.h5ad` | 79,766,954 | `30496767641cd2e660ee6ecb5baee132` |
+
+Both md5s matched figshare's published values on download. The **genome-wide** file is
+the primary: Arc's PIE benchmark scores the essential screen, but essential genes are
+well-studied close to by construction, so restricting to its 1,314 perturbed genes would
+remove the thin end of the literature-depth axis — the end the slope is measured on. The
+essential file is kept for reproduction attempts only (preregistration §7).
 
 Unresolved: the VCC decoder exists in the snapshot, but which VCC release it was trained
 against is not stated on the card. Pin it before claiming a VCC number.
