@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -330,3 +333,219 @@ class TestDatasetGuards:
         assert pert.is_combo
         with pytest.raises(DatasetError, match="use .genes"):
             _ = pert.gene
+
+
+# -- Phase 0 gate 3: the decoder against the model card's own class -------------
+FIXTURE = Path(__file__).parent / "fixtures" / "decoder_reference_cases.json"
+MODEL_ROOT = Path(__file__).resolve().parents[1] / "weights" / "cellgemma-e4b"
+
+
+@pytest.fixture(scope="module")
+def reference_cases() -> dict:
+    if not FIXTURE.exists():
+        pytest.skip(f"{FIXTURE} not captured; run scripts/capture_decoder_reference.py")
+    return json.loads(FIXTURE.read_text())
+
+
+class TestDecoderMatchesTheModelCard:
+    """PROJECT_SPEC.md §8 Phase 0 gate 3 and prereg §0 gate 3.
+
+    The reconstruction is checked against outputs from the card's *own* class, not
+    against a restatement of what this repository believes the card says. The k562
+    weights are embedded in the fixture, so the arithmetic is pinned even on a machine
+    with no snapshot and no torch.
+    """
+
+    def test_fixture_records_its_provenance(self, reference_cases):
+        assert reference_cases["model_id"] == "google/cellgemma-e4b"
+        assert reference_cases["revision"], "the fixture must name the snapshot revision"
+        assert reference_cases["control_is_concatenated_last"] is True
+        assert reference_cases["feature_layout"][:4] == ["is_up", "rank", "len(up)", "len(down)"]
+        assert len(reference_cases["feature_layout"]) == 12
+
+    def test_embedded_decoder_reproduces_the_reference(self, reference_cases):
+        """The gate proper. No snapshot required."""
+        entry = reference_cases["decoders"]["k562"]
+        assert "weights" in entry, "k562 weights must be embedded so this runs anywhere"
+
+        spec = DecoderSpec(
+            name="k562",
+            input_dim=entry["config"]["input_dim"],
+            hidden_dims=tuple(entry["config"]["hidden_dims"]),
+        )
+        weights = {k: np.asarray(v, dtype=float) for k, v in entry["weights"].items()}
+        decoder = ExpressionDecoder(spec, combine="concat", verified=True, weights=weights)
+
+        got = decoder.forward(
+            np.asarray(entry["features"], dtype=float),
+            np.asarray(entry["control_expression"], dtype=float),
+        )
+        np.testing.assert_allclose(got, np.asarray(entry["expected"]), atol=1e-5)
+
+    def test_the_shared_batch_norm_is_applied_once(self, reference_cases):
+        """``bn0`` and ``mlp.0`` are the same module serialised twice.
+
+        Applying both would normalise the input twice and quietly change every number,
+        so the layer plan must contain exactly one BatchNorm and four Linear layers.
+        """
+        entry = reference_cases["decoders"]["k562"]
+        spec = DecoderSpec(
+            "k562", entry["config"]["input_dim"], tuple(entry["config"]["hidden_dims"])
+        )
+        weights = {k: np.asarray(v, dtype=float) for k, v in entry["weights"].items()}
+        decoder = ExpressionDecoder(spec, combine="concat", verified=True, weights=weights)
+
+        plan = decoder._layer_plan()
+        kinds = [kind for kind, _ in plan]
+        assert kinds.count("batch_norm") == 1, f"expected one BatchNorm, got {kinds}"
+        assert kinds.count("linear") == 4, f"expected four Linear layers, got {kinds}"
+        assert kinds[0] == "batch_norm", "normalisation comes first"
+
+    def test_a_one_dimensional_weight_is_not_treated_as_a_layer(self):
+        """BatchNorm parameters are 1-D. Multiplying by one is not a Linear layer.
+
+        The earlier implementation collected every key ending in ``weight``, so it
+        consumed ``bn0.weight`` (13,) as a weight matrix. The result was numerically
+        plausible and completely wrong.
+        """
+        spec = DecoderSpec("t", 12, (8,))
+        only_norm = {
+            "bn0.weight": np.ones(13),
+            "bn0.bias": np.zeros(13),
+            "bn0.running_mean": np.zeros(13),
+            "bn0.running_var": np.ones(13),
+        }
+        decoder = ExpressionDecoder(spec, verified=True, weights=only_norm)
+        with pytest.raises(DecoderNotVerifiedError, match="no Linear layers"):
+            decoder.forward(np.zeros((2, 12)), np.zeros(2))
+
+    def test_zero_variance_channels_do_not_divide_by_zero(self):
+        """Task one-hot slots 3-6 were never hot in training: running_var is exactly 0."""
+        spec = DecoderSpec("t", 12, (4,))
+        var = np.ones(13)
+        var[7:11] = 0.0
+        weights = {
+            "bn0.weight": np.ones(13),
+            "bn0.bias": np.zeros(13),
+            "bn0.running_mean": np.zeros(13),
+            "bn0.running_var": var,
+            "mlp.1.weight": np.full((4, 13), 0.1),
+            "mlp.1.bias": np.zeros(4),
+            "mlp.3.weight": np.full((1, 4), 0.1),
+            "mlp.3.bias": np.zeros(1),
+        }
+        decoder = ExpressionDecoder(spec, verified=True, weights=weights)
+        out = decoder.forward(np.zeros((3, 12)), np.array([0.0, 1.0, 5.0]))
+        assert np.isfinite(out).all(), out
+
+    def test_layers_order_numerically_not_lexically(self):
+        """``mlp.10`` must not sort before ``mlp.3``."""
+        spec = DecoderSpec("t", 12, (2, 2))
+        weights = {
+            "mlp.1.weight": np.eye(2, 13),
+            "mlp.1.bias": np.zeros(2),
+            "mlp.3.weight": np.eye(2, 2),
+            "mlp.3.bias": np.zeros(2),
+            "mlp.10.weight": np.ones((1, 2)),
+            "mlp.10.bias": np.zeros(1),
+        }
+        decoder = ExpressionDecoder(spec, verified=True, weights=weights)
+        shapes = [params[0].shape for kind, params in decoder._layer_plan() if kind == "linear"]
+        assert shapes == [(2, 13), (2, 2), (1, 2)], shapes
+
+    @pytest.mark.parametrize("name", ["rpe1", "hepg2", "jurkat", "norman", "tahoe", "vcc", "l1000"])
+    def test_every_shipped_decoder_matches(self, reference_cases, name):
+        """The remaining decoders, when the snapshot is on disk."""
+        if not (MODEL_ROOT / "decoders" / name / "model.safetensors").exists():
+            pytest.skip(f"{name} decoder not downloaded")
+        entry = reference_cases["decoders"][name]
+        decoder = ExpressionDecoder.from_model_root(
+            MODEL_ROOT, name, combine="concat", verified=True
+        )
+        got = decoder.forward(
+            np.asarray(entry["features"], dtype=float),
+            np.asarray(entry["control_expression"], dtype=float),
+        )
+        np.testing.assert_allclose(got, np.asarray(entry["expected"]), atol=1e-5)
+
+    def test_weight_digests_still_describe_the_files_on_disk(self, reference_cases):
+        """If the snapshot is re-fetched at another revision, say so loudly."""
+        import hashlib
+
+        checked = 0
+        for name, entry in reference_cases["decoders"].items():
+            path = MODEL_ROOT / "decoders" / name / "model.safetensors"
+            if not path.exists():
+                continue
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            assert digest == entry["weights_sha256"], (
+                f"{name} decoder weights changed since the fixture was captured; "
+                "re-run scripts/capture_decoder_reference.py"
+            )
+            checked += 1
+        if checked == 0:
+            pytest.skip("no decoder weights on disk")
+
+
+class TestMeanDeltaGlobalIsSymbolKeyed:
+    """The shipped file is a mapping, not an array (prereg/deviations.md §21)."""
+
+    def test_a_positional_array_is_refused(self, tmp_path):
+        root = tmp_path / "decoders" / "d"
+        root.mkdir(parents=True)
+        (root / "config.json").write_text(json.dumps({"input_dim": 12, "hidden_dims": [4]}))
+        (root / "mean_delta_global.json").write_text(json.dumps([0.1, 0.2, 0.3]))
+        with pytest.raises(ValueError, match="symbol-keyed mapping"):
+            DecoderSpec.load(tmp_path, "d")
+
+    def test_the_vector_follows_the_requested_gene_order(self, tmp_path):
+        root = tmp_path / "decoders" / "d"
+        root.mkdir(parents=True)
+        (root / "config.json").write_text(json.dumps({"input_dim": 12, "hidden_dims": [4]}))
+        (root / "mean_delta_global.json").write_text(
+            json.dumps({"ALPHA": 1.0, "BETA": 2.0, "GAMMA": 3.0})
+        )
+        spec = DecoderSpec.load(tmp_path, "d")
+        np.testing.assert_allclose(
+            spec.mean_delta_vector(["GAMMA", "ALPHA", "BETA"]), [3.0, 1.0, 2.0]
+        )
+
+    def test_lowercase_symbols_resolve(self, tmp_path):
+        root = tmp_path / "decoders" / "d"
+        root.mkdir(parents=True)
+        (root / "config.json").write_text(json.dumps({"input_dim": 12, "hidden_dims": [4]}))
+        (root / "mean_delta_global.json").write_text(json.dumps({"ALPHA": 1.5}))
+        spec = DecoderSpec.load(tmp_path, "d")
+        np.testing.assert_allclose(spec.mean_delta_vector(["alpha"]), [1.5])
+
+    def test_uncovered_symbols_are_zero_and_counted(self, tmp_path):
+        root = tmp_path / "decoders" / "d"
+        root.mkdir(parents=True)
+        (root / "config.json").write_text(json.dumps({"input_dim": 12, "hidden_dims": [4]}))
+        (root / "mean_delta_global.json").write_text(json.dumps({"ALPHA": 1.0}))
+        spec = DecoderSpec.load(tmp_path, "d")
+        np.testing.assert_allclose(spec.mean_delta_vector(["ALPHA", "NOPE"]), [1.0, 0.0])
+        assert spec.mean_delta_coverage(["ALPHA", "NOPE"]) == {
+            "covered": 1,
+            "missing": 1,
+            "total": 2,
+        }
+
+    def test_a_missing_table_is_an_error_not_a_zero_vector(self, tmp_path):
+        root = tmp_path / "decoders" / "d"
+        root.mkdir(parents=True)
+        (root / "config.json").write_text(json.dumps({"input_dim": 12, "hidden_dims": [4]}))
+        spec = DecoderSpec.load(tmp_path, "d")
+        with pytest.raises(ValueError, match="shipped no mean_delta_global"):
+            spec.mean_delta_vector(["ALPHA"])
+
+    def test_the_real_table_covers_the_real_gene_universe(self):
+        """Against the snapshot, when present."""
+        if not (MODEL_ROOT / "decoders" / "k562" / "mean_delta_global.json").exists():
+            pytest.skip("snapshot not downloaded")
+        spec = DecoderSpec.load(MODEL_ROOT, "k562")
+        assert spec.mean_delta_global is not None
+        assert len(spec.mean_delta_global) > 15_000
+        symbols = list(spec.mean_delta_global)[:50]
+        coverage = spec.mean_delta_coverage(symbols)
+        assert coverage == {"covered": 50, "missing": 0, "total": 50}

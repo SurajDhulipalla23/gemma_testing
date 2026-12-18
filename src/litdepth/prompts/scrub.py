@@ -38,7 +38,18 @@ __all__ = [
 
 #: Placeholder tokens for arms 3/4/6. PROJECT_SPEC.md §3.1 requires at least three and
 #: a reported sensitivity analysis — if results swing on this choice, that is a finding.
-DEFAULT_PLACEHOLDERS: tuple[str, ...] = ("GENE_X", "[MASKED_GENE]", "the target gene")
+#:
+#: The pool deliberately spans *token length*, not just wording. On the real tokenizer
+#: 98.9% of protein-coding gene symbols are a single token, while these placeholders run
+#: to 3-7 pieces, so arms 3/4/6 change the prompt's token structure as well as its
+#: content (``prereg/deviations.md`` §22). ``XXXX`` is a single token, which is what lets
+#: the sensitivity analysis separate "identity removed" from "length changed".
+DEFAULT_PLACEHOLDERS: tuple[str, ...] = (
+    "GENE_X",
+    "[MASKED_GENE]",
+    "the target gene",
+    "XXXX",
+)
 
 #: Aliases that are also ordinary English words. Scrubbed only in all-caps form.
 #: Not exhaustive by design; :class:`Scrubber` extends it from a frequency list when

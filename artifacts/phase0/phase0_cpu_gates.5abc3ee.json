@@ -1,0 +1,178 @@
+{
+  "gates_checked": [
+    2,
+    "2b",
+    3,
+    7,
+    8
+  ],
+  "gates_skipped": {},
+  "all_attempted_passed": true,
+  "still_needs_a_gpu": {
+    "gate 1": "reproduce two model-card Pearson deltas",
+    "gate 4": "decoder side-channel audit against live inputs",
+    "gate 5": "pin the Pearson delta aggregation to whichever reproduces the card",
+    "gate 9": "paraphrase validation -- needs paraphrases from a non-Gemma model",
+    "gate 10": "power analysis from pilot variance"
+  },
+  "gates": [
+    {
+      "gate": 2,
+      "name": "prompt template matches the reference",
+      "passed": true,
+      "preamble_chars": 308,
+      "preamble_sha256": "193d290ba02944290676631880666bfeffee7e72fe67170efc145a5e7c151ec9",
+      "rendered_sha256": "625def13327ecebf6bf71a6b7bee95b4c944602db4ebc443af3f8bc702381a0f",
+      "chat_wrapper_applied": true,
+      "fingerprint": {
+        "source_label": "Source:",
+        "mean_global_label": "Mean Global prediction:",
+        "target_label": "Target:",
+        "block_sep": "\n\n",
+        "target_sep": "\n",
+        "gene_sep": " ",
+        "top_k": 1000,
+        "chat_wrapper": "<bos><|turn>user\n{prompt}<turn|>\n<|turn>model\n",
+        "genetic_prefix": "Gene knockdown:",
+        "preamble_sha256": "193d290ba02944290676631880666bfeffee7e72fe67170efc145a5e7c151ec9",
+        "preamble_chars": 308,
+        "model_revision": null
+      }
+    },
+    {
+      "gate": "2b",
+      "name": "top_genes reproduces the reference ranking",
+      "passed": true,
+      "cells_compared": 200,
+      "mismatched": 0,
+      "first_cell_tie_structure": {
+        "tahoe": {
+          "n_positive": 7723,
+          "n_distinct_values": 70
+        },
+        "k562": {
+          "n_positive": 6219,
+          "n_distinct_values": 136
+        }
+      }
+    },
+    {
+      "gate": 3,
+      "name": "decoder reconstruction matches the model card's class",
+      "passed": true,
+      "worst_abs_diff": 1.7660827068555207e-06,
+      "reference_revision": "6212145e0131d3744171739ea5232afc6aaa7c76",
+      "decoders": {
+        "k562": {
+          "checked": true,
+          "max_abs_diff": 2.4838448434150173e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "rpe1": {
+          "checked": true,
+          "max_abs_diff": 5.752289873942051e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "hepg2": {
+          "checked": true,
+          "max_abs_diff": 6.872785984508162e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "jurkat": {
+          "checked": true,
+          "max_abs_diff": 1.7660827068555207e-06,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "norman": {
+          "checked": true,
+          "max_abs_diff": 3.3877958005579245e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "tahoe": {
+          "checked": true,
+          "max_abs_diff": 3.766555560780205e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "vcc": {
+          "checked": true,
+          "max_abs_diff": 4.1087099735340193e-07,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        },
+        "l1000": {
+          "checked": true,
+          "max_abs_diff": 1.3763257388221817e-06,
+          "weights_match_fixture": true,
+          "n_rows": 40
+        }
+      }
+    },
+    {
+      "gate": 7,
+      "name": "scrub leakage measured on the real corpus",
+      "passed": true,
+      "n_sentences_in_file": 19881,
+      "n_protein_coding_scrubbed": 19088,
+      "identifier_leakage_rate": 0.0,
+      "n_with_surviving_identifier": 0,
+      "unique_token_rate": 0.040129924559932945,
+      "n_with_unique_token": 766,
+      "manual_audit_outstanding": "100 scrubbed sentences, by the researcher (\u00a73.1)"
+    },
+    {
+      "gate": 8,
+      "name": "placeholder tokenization on the real tokenizer",
+      "passed": true,
+      "vocab_size": 282240,
+      "placeholder_token_counts": {
+        "GENE_A7": 5,
+        "GENE_Q2": 5,
+        "GENE_K9": 5,
+        "TARGET_01": 6,
+        "ENTITY_X": 3,
+        "GENE_X": 4,
+        "[MASKED_GENE]": 7,
+        "the target gene": 3,
+        "XXXX": 1
+      },
+      "length_matched_placeholders": [
+        "XXXX"
+      ],
+      "reference_gene_tokens": {
+        "TP53": 1,
+        "MYC": 1,
+        "EGFR": 1,
+        "KRAS": 1,
+        "C1orf43": 5,
+        "OR4F5": 1,
+        "RPL13A": 1,
+        "ZNF595": 1
+      },
+      "chat_wrapper_token_ids": {
+        "<bos>": 2,
+        "<|turn>": 105,
+        "<turn|>": 106
+      },
+      "chat_wrapper_unknown": [],
+      "finding": "real gene symbols are single tokens; most placeholders are 3-7 pieces, so arms 3/4/6 change token structure as well as identity"
+    }
+  ],
+  "_provenance": {
+    "git_sha": "5abc3eeab9d0d3e99012abaf5451f9a915c06dbe",
+    "git_dirty": true,
+    "config_hash": "none",
+    "litdepth_version": "0.1.0",
+    "python_version": "3.12.4",
+    "platform": "macOS-15.7.3-arm64-arm-64bit",
+    "created_utc": "2026-12-18T18:02:13+00:00",
+    "seeds": {},
+    "model_revision": "6212145e0131d3744171739ea5232afc6aaa7c76",
+    "extra": {}
+  }
+}

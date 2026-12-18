@@ -410,15 +410,27 @@ def top_genes(
     """The ranked gene list used for ``Source:`` and ``Mean Global prediction:``.
 
     Per the model card example: symbols with value > ``threshold``, ranked highest
-    first, truncated to ``k``, uppercased. Ties broken by gene order for determinism.
+    first, truncated to ``k``, uppercased.
+
+    **Tie order is load-bearing and is copied from the reference, not chosen.** The
+    card's ``top_genes`` ranks with ``np.argsort(v)[::-1]``; preprocessed counts are
+    log1p of small integers, so a real control cell has ~6,200 positive genes taking
+    only ~130 distinct values. Ties therefore decide both the order *and* the
+    membership of the top ``k``. An earlier stable descending sort here diverged from
+    the reference at rank 24 and differed in 868 of the top 1,000 positions
+    (``prereg/deviations.md`` §20), which would have made every absolute number
+    incomparable to the published ones while looking perfectly healthy.
+
+    Do not "improve" this to a stable sort. It must be the reference's call.
     """
-    arr = np.asarray(values, dtype=float)
+    arr = np.asarray(values)
     if arr.ndim != 1:
         raise ValueError(f"values must be 1-D, got shape {arr.shape}")
     if len(arr) != len(genes):
         raise ValueError(f"values ({len(arr)}) and genes ({len(genes)}) length mismatch")
-    # Stable descending sort: negate and use a stable kind so ties keep gene order.
-    order = np.argsort(-arr, kind="stable")
+    # The reference's exact call: default (non-stable) argsort ascending, reversed.
+    # Reproducing it byte-for-byte requires the same call, not an equivalent one.
+    order = np.argsort(arr)[::-1]
     out: list[str] = []
     for idx in order:
         if arr[idx] <= threshold:

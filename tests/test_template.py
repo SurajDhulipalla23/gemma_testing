@@ -222,8 +222,27 @@ class TestTopGenes:
     def test_truncates_to_k(self):
         assert len(top_genes([5, 4, 3, 2, 1], list("abcde"), k=2)) == 2
 
-    def test_ties_broken_stably_by_gene_order(self):
-        assert top_genes([1.0, 1.0, 1.0], ["a", "b", "c"], k=3) == ["A", "B", "C"]
+    def test_ties_are_broken_the_way_the_reference_breaks_them(self):
+        """Not stably -- the reference's own way.
+
+        The card ranks with ``np.argsort(v)[::-1]``: an ascending sort, reversed. Equal
+        values therefore come back in *descending* index order, the opposite of a stable
+        descending sort. This looks like a detail and is not: real control cells have
+        ~6,200 positive genes over ~130 distinct values, so ties decide most of the
+        top-1,000 list (prereg/deviations.md §20).
+        """
+        reference = ["C", "B", "A"]
+        assert top_genes([1.0, 1.0, 1.0], ["a", "b", "c"], k=3) == reference
+
+    def test_matches_the_reference_implementation_on_tied_data(self):
+        """Differential test against the card's expression, not against a restatement."""
+        rng = np.random.default_rng(0)
+        for _ in range(50):
+            counts = rng.integers(0, 4, size=200)
+            values = np.log1p(counts).astype(np.float32)
+            genes = [f"G{i}" for i in range(200)]
+            expected = [genes[i] for i in np.argsort(values)[::-1] if values[i] > 0][:100]
+            assert top_genes(values, genes, k=100) == [g.upper() for g in expected]
 
     def test_length_mismatch_rejected(self):
         with pytest.raises(ValueError, match="length mismatch"):

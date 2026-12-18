@@ -152,6 +152,18 @@ conflating them would turn a confound into a finding.
 `google/cellgemma-e4b`, Apache 2.0, **ungated** — no access request or license
 acceptance, 15.6 GB total. Into `weights/`.
 
+**Downloaded and verified 2026-12-18** at revision
+`6212145e0131d3744171739ea5232afc6aaa7c76`: 51 files, 15.61 GB, all 665 tensors in
+`model.safetensors.index.json` addressable across the three shards. Pin that revision
+when re-fetching — the Phase 0 gates and
+`tests/fixtures/decoder_reference_cases.json` were cleared against it, and the fixture
+carries the decoder weight digests so a different revision fails loudly rather than
+quietly.
+
+The snapshot is **not** needed to run the test suite; only
+`scripts/capture_decoder_reference.py` and `scripts/verify_phase0_cpu.py` read it, and
+the first also needs `pip install -e '.[model]'`.
+
 ```bash
 make fetch-model
 ```

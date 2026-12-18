@@ -62,6 +62,8 @@ __all__ = [
     "DecoderNotVerifiedError",
     "decoder_features",
     "TASK_ONE_HOT",
+    "BATCH_NORM_EPS",
+    "DECODER_OUTPUT_EPS",
 ]
 
 #: ``task_oh`` for the mean-global residual task: ``[0.0]*7 + [1.0]`` (model card).
@@ -69,6 +71,15 @@ TASK_ONE_HOT: tuple[float, ...] = (0.0,) * 7 + (1.0,)
 
 #: 4 list features + 8 task one-hot entries.
 DECODER_INPUT_DIM = 4 + len(TASK_ONE_HOT)
+
+#: ``nn.BatchNorm1d`` default epsilon. The decoder's task one-hot slots 3-6 were never
+#: hot in training, so their ``running_var`` is exactly 0; without this epsilon the
+#: normalisation divides by zero.
+BATCH_NORM_EPS = 1e-5
+
+#: The ``eps`` the card's ``ExpressionDecoder.forward`` adds to every delta and uses to
+#: keep ``ctrl_safe`` off zero. Distinct from :data:`BATCH_NORM_EPS`.
+DECODER_OUTPUT_EPS = 1e-6
 
 
 class DecoderNotVerifiedError(RuntimeError):
@@ -83,9 +94,37 @@ class DecoderSpec:
     name: str
     input_dim: int
     hidden_dims: tuple[int, ...]
-    mean_delta_global: np.ndarray | None = None
+    mean_delta_global: Mapping[str, float] | None = None
     weights_path: Path | None = None
     max_exp_arg: float = 88.0
+
+    def mean_delta_vector(self, genes: Sequence[str]) -> np.ndarray:
+        """``mean_delta_global`` aligned to ``genes``, in that order.
+
+        The shipped file is a **symbol-keyed mapping** over the decoder's own gene
+        universe, not a positional array, so it has to be resolved against the gene
+        order actually in use. Keeping the mapping and resolving here is the point:
+        storing a bare vector invites a silent off-by-one between the decoder's gene
+        order and the dataset's, which no shape check would catch.
+
+        A symbol the decoder does not cover gets 0.0 -- the same as "no global shift" --
+        and the count of such genes is reported by :meth:`mean_delta_coverage`.
+        """
+        if self.mean_delta_global is None:
+            raise ValueError(
+                f"decoder {self.name!r} shipped no mean_delta_global.json; the "
+                "mean-shift baseline cannot be built without it"
+            )
+        table = self.mean_delta_global
+        return np.array([float(table.get(str(g).upper(), 0.0)) for g in genes], dtype=float)
+
+    def mean_delta_coverage(self, genes: Sequence[str]) -> dict[str, int]:
+        """How many of ``genes`` the shipped mean-delta table actually covers."""
+        if self.mean_delta_global is None:
+            return {"covered": 0, "missing": len(genes), "total": len(genes)}
+        table = self.mean_delta_global
+        covered = sum(1 for g in genes if str(g).upper() in table)
+        return {"covered": covered, "missing": len(genes) - covered, "total": len(genes)}
 
     @classmethod
     def load(cls, model_root: str | Path, name: str) -> DecoderSpec:
@@ -106,13 +145,21 @@ class DecoderSpec:
         if "input_dim" not in cfg or "hidden_dims" not in cfg:
             raise ValueError(f"{cfg_path} is missing input_dim/hidden_dims; got keys {sorted(cfg)}")
 
-        mdg: np.ndarray | None = None
+        mdg: dict[str, float] | None = None
         mdg_path = root / "mean_delta_global.json"
         if mdg_path.exists():
             payload = json.loads(mdg_path.read_text())
+            if isinstance(payload, Mapping) and "mean_delta_global" in payload:
+                payload = payload["mean_delta_global"]
             if isinstance(payload, Mapping):
-                payload = payload.get("mean_delta_global", payload)
-            mdg = np.asarray(payload, dtype=float)
+                # The shipped shape: {SYMBOL: float} over the decoder's gene universe.
+                mdg = {str(k).upper(): float(v) for k, v in payload.items()}
+            else:
+                raise ValueError(
+                    f"{mdg_path} is a {type(payload).__name__}, not a symbol-keyed "
+                    "mapping. The snapshot ships {SYMBOL: float}; a positional array "
+                    "cannot be aligned to a gene order and must not be guessed at."
+                )
 
         weights = root / "model.safetensors"
         return cls(
@@ -246,28 +293,116 @@ class ExpressionDecoder:
 
         x = np.hstack([F, c[:, None]]) if self.combine == "concat" else F
         h = x
-        for weight, bias in self._iter_layers(h.shape[1]):
-            h = h @ weight.T + bias
-            h = np.maximum(h, 0.0)  # ReLU; activation is not documented
-        out = h[:, 0] if h.ndim == 2 and h.shape[1] >= 1 else h.ravel()
+        plan = self._layer_plan()
+        for kind, params in plan:
+            if kind == "batch_norm":
+                mean, var, weight, bias = params
+                h = (h - mean) / np.sqrt(var + BATCH_NORM_EPS) * weight + bias
+            else:
+                weight, bias, is_last = params
+                h = h @ weight.T + bias
+                if not is_last:
+                    h = np.maximum(h, 0.0)  # ReLU between Linear layers, none after the last
+        raw = h[:, 0] if h.ndim == 2 and h.shape[1] >= 1 else h.ravel()
 
         if self.combine == "scale":
-            out = out * c
-        return np.clip(out, -self.spec.max_exp_arg, self.spec.max_exp_arg)
+            raw = raw * c
+        return self._output_transform(raw, c)
 
-    def _iter_layers(self, in_dim: int):
-        """Yield (weight, bias) pairs from the loaded state dict, in order."""
+    def _output_transform(self, raw: np.ndarray, control: np.ndarray) -> np.ndarray:
+        """The card's ELU-like output transform, reproduced branch for branch.
+
+        A positive raw output is the delta as-is. A non-positive one is mapped through
+        ``ctrl * (exp(raw / ctrl) - 1)``, which is bounded below by ``-ctrl`` and so
+        keeps ``baseline + delta`` non-negative -- the card's stated purpose.
+
+        Two details are deliberate and must not be "tidied":
+
+        * ``ctrl_safe`` branches on ``raw >= 0`` while the final select branches on
+          ``raw > 0``. At exactly ``raw == 0`` the reference takes the exponential
+          branch with ``ctrl - eps``. The asymmetry is in the reference; reproducing
+          the published numbers means reproducing it.
+        * ``max_exp_arg`` clamps the *exponent*, with no lower bound. Clamping the
+          output instead (as this function once did) silently changes every large
+          negative delta.
+        """
+        eps = DECODER_OUTPUT_EPS
+        ctrl_safe = control - np.where(raw >= 0, eps, -eps)
+        exp_term = np.minimum(raw / ctrl_safe, self.spec.max_exp_arg)
+        neg_delta = ctrl_safe * (np.exp(exp_term) - 1.0)
+        return np.where(raw > 0, raw, neg_delta) + eps
+
+    def _layer_plan(self) -> list[tuple[str, tuple]]:
+        """Read the module order out of the state dict.
+
+        Keys are grouped by their parameter prefix and ordered by the *numeric* index
+        in that prefix, not by string sort: ``mlp.10`` must not precede ``mlp.3``. A
+        prefix carrying ``running_mean`` is a BatchNorm, one with a 2-D ``weight`` is a
+        Linear; the last Linear gets no activation.
+
+        The real snapshot serialises one shared BatchNorm under two prefixes (``bn0``
+        and ``mlp.0``, byte-identical, because the card passes ``self.bn0`` as the
+        first element of ``self.mlp``). Applying it twice would be wrong, so a
+        BatchNorm whose parameters duplicate one already in the plan is skipped.
+        """
         if not self._weights:
             raise DecoderNotVerifiedError(
                 "no decoder weights loaded; cannot run the ExpressionDecoder"
             )
-        keys = [k for k in sorted(self._weights) if k.endswith(("weight", ".w"))]
-        for wkey in keys:
-            weight = np.asarray(self._weights[wkey], dtype=float)
-            bkey = wkey.rsplit(".", 1)[0] + ".bias"
-            bias = np.asarray(self._weights.get(bkey, np.zeros(weight.shape[0])), dtype=float)
-            yield weight, bias
-        del in_dim
+
+        groups: dict[str, dict[str, np.ndarray]] = {}
+        for key, value in self._weights.items():
+            prefix, _, leaf = key.rpartition(".")
+            if not prefix:
+                continue
+            groups.setdefault(prefix, {})[leaf] = np.asarray(value, dtype=float)
+
+        def sort_key(prefix: str) -> tuple:
+            parts = prefix.split(".")
+            return tuple(int(part) if part.isdigit() else part for part in parts)
+
+        norms: list[tuple[str, tuple]] = []
+        linears: list[tuple[str, dict[str, np.ndarray]]] = []
+        for prefix in sorted(groups, key=sort_key):
+            params = groups[prefix]
+            if "running_mean" in params and "running_var" in params:
+                signature = (
+                    params["running_mean"].tobytes(),
+                    params["running_var"].tobytes(),
+                    params.get("weight", np.empty(0)).tobytes(),
+                    params.get("bias", np.empty(0)).tobytes(),
+                )
+                if any(signature == seen for seen, _ in norms):
+                    continue  # the same module under a second name; apply it once
+                n = params["running_mean"].shape[0]
+                norms.append(
+                    (
+                        signature,
+                        (
+                            params["running_mean"],
+                            params["running_var"],
+                            params.get("weight", np.ones(n)),
+                            params.get("bias", np.zeros(n)),
+                        ),
+                    )
+                )
+            elif "weight" in params and params["weight"].ndim == 2:
+                linears.append((prefix, params))
+
+        if not linears:
+            raise DecoderNotVerifiedError(
+                f"no Linear layers found in the decoder state dict; got prefixes "
+                f"{sorted(groups)}. A 1-D 'weight' is a normalisation parameter, not a "
+                "weight matrix, and must not be applied as one."
+            )
+
+        plan: list[tuple[str, tuple]] = [("batch_norm", params) for _, params in norms]
+        for position, (prefix, params) in enumerate(linears):
+            weight = params["weight"]
+            bias = params.get("bias", np.zeros(weight.shape[0]))
+            plan.append(("linear", (weight, bias, position == len(linears) - 1)))
+            del prefix
+        return plan
 
     # -- reconstruction to LFC -------------------------------------------------
     def to_lfc(

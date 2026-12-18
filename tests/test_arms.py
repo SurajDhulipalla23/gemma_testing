@@ -200,16 +200,62 @@ class TestCombinations:
         assert any("UNVERIFIED" in note for note in arm.notes)
 
 
-class TestPlaceholderTokenization:
-    def test_reports_token_counts(self, arm_builder):
-        class FakeTokenizer:
-            def encode(self, text, add_special_tokens=False):  # noqa: ARG002
-                return list(range(len(text.split("_"))))
+class _UnderscoreTokenizer:
+    """Splits on underscores. Stands in for a real tokenizer's piece count."""
 
-        report = arm_builder.check_placeholder_tokenization(FakeTokenizer())
-        assert "GENE_A7" in report
-        assert report["GENE_A7"]["n_tokens"] == 2
+    def encode(self, text, add_special_tokens=False):  # noqa: ARG002
+        return list(range(len(text.split("_"))))
+
+
+class TestPlaceholderTokenization:
+    """Phase 0 gate 8. The check has to carry the gene baseline, not just the counts."""
+
+    def test_reports_token_counts(self, arm_builder):
+        report = arm_builder.check_placeholder_tokenization(_UnderscoreTokenizer())
+        assert "GENE_A7" in report["placeholders"]
+        assert report["placeholders"]["GENE_A7"]["n_tokens"] == 2
 
     def test_requires_an_encoder(self, arm_builder):
         with pytest.raises(TypeError, match="encode"):
             arm_builder.check_placeholder_tokenization(object())
+
+    def test_reference_genes_give_the_comparison(self, arm_builder):
+        """A placeholder's piece count means nothing without the gene baseline."""
+
+        class SingleTokenGenes:
+            def encode(self, text, add_special_tokens=False):  # noqa: ARG002
+                return [0] if "_" not in text else list(range(len(text.split("_"))))
+
+        report = arm_builder.check_placeholder_tokenization(
+            SingleTokenGenes(), reference_genes=["TP53", "MYC", "EGFR"]
+        )
+        summary = report["summary"]
+        assert summary["reference_single_token_rate"] == 1.0
+        assert summary["median_gene_tokens"] == 1
+        assert "GENE_X" in summary["placeholders_longer_than_a_gene"]
+
+    def test_length_matched_placeholders_are_identified(self, arm_builder):
+        report = arm_builder.check_placeholder_tokenization(_UnderscoreTokenizer())
+        # "XXXX" carries no underscore, so this stand-in makes it one token.
+        assert "XXXX" in report["summary"]["length_matched"]
+
+    def test_warns_when_nothing_is_length_matched(self, arm_builder):
+        class AlwaysMultiToken:
+            def encode(self, text, add_special_tokens=False):  # noqa: ARG002
+                return [0, 1, 2]
+
+        report = arm_builder.check_placeholder_tokenization(AlwaysMultiToken())
+        assert report["summary"]["length_matched"] == []
+        assert "cannot separate" in report["summary"]["warning"]
+
+    def test_the_pool_still_spans_token_length(self):
+        """Guards the reason XXXX is in the pool at all.
+
+        If every placeholder again becomes multi-token on the real tokenizer, arms 3/4/6
+        confound identity removal with a length change and the sensitivity analysis
+        required by PROJECT_SPEC.md §3.1 cannot tell them apart.
+        """
+        from litdepth.prompts.scrub import DEFAULT_PLACEHOLDERS
+
+        assert len(DEFAULT_PLACEHOLDERS) >= 3, "the spec requires at least three"
+        assert "XXXX" in DEFAULT_PLACEHOLDERS

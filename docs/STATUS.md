@@ -1,10 +1,11 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-16 (fifth revision: DepMap essentiality landed; only WikiCrow is outstanding).
+Last updated: 2026-12-18 (sixth revision: the snapshot is downloaded and five Phase 0
+gates are cleared on CPU).
 
-The short version: **the harness is complete and tested; no real-model number has been
-produced.** Everything below Phase 0 is wired, configured and exercised on synthetic
-data, and blocked on artifacts that are not in this repository.
+The short version: **the harness is complete and tested; no generation has been run.**
+The model snapshot is now on disk, and the Phase 0 gates that do not need the language
+model have been cleared against it. What remains is the half that needs a GPU.
 
 This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 
@@ -13,9 +14,9 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 | Phase | What it is | Runs today? | Blocked on |
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
-| — | `litdepth verify-template` | Partly | the preamble file |
+| — | `litdepth verify-template` | **Yes** | nothing |
 | 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
-| 0 | `litdepth reproduce` | No | weights, GPU, datasets, decoder captures |
+| 0 | `litdepth reproduce` | Partly — 5 of 10 gates | a GPU, and the datasets |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
 | 4 | `litdepth compare` | No | Phase 3 predictions + STRING/DepMap |
@@ -45,13 +46,45 @@ results and it works; there are none to point it at.
 ### `litdepth verify-template`
 
 Checks the prompt template's structure, field order and round-trip, and renders a sample.
-It needs the model snapshot, which supplies the preamble.
+The snapshot is downloaded, so the preamble is read from it: 308 characters, sha256
+`193d290b…`.
 
-**The preamble is no longer a blocker.** It is in the model card's own code block, the
-snapshot is ungated, and `load_preamble()` reads it from `README.md` — 308 characters,
-confirmed against the real card on 2026-12-15. Finding it also exposed a bug that would
-have corrupted every arm silently; see [PHASE0.md](PHASE0.md) and
-`prereg/deviations.md` §12.
+**The rendered prompt now matches the reference byte for byte**, verified against the
+card's own `build_prompt` rather than against this repository's reading of it. Getting
+there exposed a tie-break bug that would have changed 868 of the top 1,000 genes in every
+`Source:` field while every diagnostic looked healthy — see `prereg/deviations.md` §20.
+
+### `scripts/verify_phase0_cpu.py`
+
+The Phase 0 gates that need the snapshot but not a GPU. All five pass at revision
+`6212145e`, with the evidence written to `artifacts/phase0/`:
+
+| Gate | What it checks | Result |
+|------|----------------|--------|
+| 2 | prompt renders byte-identical to the card's `build_prompt` | pass |
+| 2b | `top_genes` reproduces the reference ranking | pass — 400/400 fields on the shipped control cells |
+| 3 | decoder reconstruction vs the card's own class | pass — worst \|diff\| 1.8e-06 across 8 decoders |
+| 7 | scrub leakage on the real corpus | 0.0% identifier leakage over 19,088 sentences |
+| 8 | placeholder tokenization | checked and reported; see below |
+
+Gate 3 is the one worth dwelling on. The decoder is not the language model: each
+`decoders/<name>/model.safetensors` is about 10 KB — one BatchNorm and four Linear
+layers — and the card defines the class in full, so the reference can be reproduced on a
+laptop. Doing so showed the reconstruction had been wrong in five ways at once: it
+consumed the 1-D BatchNorm parameters as weight matrices, skipped the normalisation,
+applied ReLU after the final layer, clamped the output instead of the exponent, and
+omitted the ELU-like negative-delta transform entirely. The three-way guess at how the
+control expression entered (`concat` / `scale` / `ignore`) turned out to be right —
+`concat`, appended last — which is exactly the kind of partial correctness that makes a
+reconstruction feel verified when it is not (`prereg/deviations.md` §21–22).
+
+Gate 8 is reported as met in the sense of "checked", not "clean". On the real tokenizer
+**98.9% of protein-coding gene symbols are a single token** while the placeholders run to
+3–7 pieces, so arms 3/4/6 change the prompt's token structure as well as its content. A
+single-token placeholder (`XXXX`) was added so the spec's placeholder sensitivity
+analysis can tell an identity effect from a length effect. The tokenizer is *not* itself
+a literature-depth confound — Spearman `n_tokens ~ literature_depth` is −0.047, which was
+checked because the opposite was suspected.
 
 ### `litdepth strata`
 
@@ -127,16 +160,12 @@ every later phase exits.
 2. A GPU that fits a bf16 ~8B model with a 16K context.
 3. Norman and Replogle K562, with the published split definitions. Located, with
    confidence noted per dataset, in `docs/DATA.md`.
-4. **Reference captures** — the part this harness refuses to fabricate:
-   - ~~the exact preamble string~~ **resolved**: it is in the card's code block;
-   - one stock prompt as the reference code assembles it, for a byte-for-byte diff
-     against `PromptTemplate.render`;
-   - a handful of `ExpressionDecoder` forward passes (inputs and outputs) to feed
-     `verify_decoder_numerics`, which decides between three plausible wirings of the
-     12-dimensional feature vector.
-
-   [PHASE0.md](PHASE0.md) is the capture procedure. Only the last two still need a GPU
-   and the weights; the preamble needs neither.
+4. ~~**Reference captures**~~ **resolved 2026-12-18, all three.** The preamble is in the
+   card's code block; the stock prompt is reproduced byte-for-byte by gate 2; and the
+   decoder's wiring is settled by the card's own class definition and verified to 1.8e-06
+   against the shipped weights (gate 3). None of it needed a GPU. The reference cases are
+   committed at `tests/fixtures/decoder_reference_cases.json`, with one decoder's weights
+   embedded so the gate can be re-checked on a machine with no snapshot.
 5. Reproduce the two model-card figures within tolerance. The targets are in
    `configs/experiments/phase0_reproduction.yaml`: Norman "Both Genes Seen" 0.74 ± 0.02
    against a 0.53 ± 0.05 mean-shift baseline, and Nadig/Replogle K562 "Unseen
@@ -173,25 +202,27 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 
 - ~~**The preamble is incomplete.**~~ Resolved 2026-12-15: recovered in full from the
   model card, 308 characters. The template still refuses to guess it.
-- **The decoder is a reconstruction.** It raises until verified numerically.
+- ~~**The decoder is a reconstruction.**~~ Resolved 2026-12-18: verified numerically
+  against the model card's own class on all eight shipped decoders, worst absolute
+  difference 1.8e-06. It still raises unless constructed with `verified=True`.
 - **Generation is stochastic.** One generation per perturbation × cell × arm is a draw,
   not a prediction, so the spec's compute budget is a lower bound
   (`prereg/deviations.md` §7).
 - **Combo-arm separator unverified.** How multiple fields are joined in the perturbation
   description is not documented on the card; every combo arm carries a flag saying so
   (§8).
-- **Source verification is reachability, not format.** Seven of eleven sources are now
-  `verified=True` with a date and a size (HEAD, 200, plausible Content-Length, checked
-  2026-12-15). That is not a format check: the parser is the format check, the first
-  time it reads the file. DepMap, Pharos and WikiCrow remain manual; WikiCrow is
-  additionally **unconfirmed at full scale**, so axis 5 should be treated as unavailable
-  rather than computed over the 240-article preview.
+- **Source verification is reachability, not format.** Ten of the twelve registry
+  entries are `verified=True` with a date and a size. That is not a format check: the
+  parser is the format check, the first time it reads the file — and this round it
+  caught two more (`prereg/deviations.md` §20–21). Of the remaining two, `pharos_tdl` is
+  derived rather than downloaded, and WikiCrow is **unconfirmed at full scale**, so axis
+  5 is reported unavailable rather than computed over the 240-article preview.
 - **`(1|dataset)` with three levels.** Fitted as fixed effects by default; three levels
   is too few to estimate a variance component (§3).
 
 ## Test coverage
 
-391 tests, 87% line coverage. The thin spots are the paths that cannot be exercised
+495 tests. The thin spots are the paths that cannot be exercised
 without the real model: `hf_backend.py` (48%) and `cli.py` (71%), whose uncovered lines
 are mostly the blocked phases' error paths, plus `cell_eval_bridge.py` (61%), which
 delegates to a package that is not installed here.

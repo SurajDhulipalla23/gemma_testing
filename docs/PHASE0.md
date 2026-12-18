@@ -102,47 +102,79 @@ bounded by the recorded prefix and suffix. It raises rather than falling back to
 file is caught rather than silently used. If what you have is a full assembled prompt
 rather than the bare preamble, `extract_preamble_from_text()` will pull it out.
 
-### 2. One stock prompt, for a byte-for-byte diff
+### 2. One stock prompt, for a byte-for-byte diff — **RESOLVED 2026-12-18**
 
-**Capture:** run the model card's own example end to end for a single perturbation and
-cell, and save the exact string that reaches the tokenizer — before tokenization, after
-the chat wrapper.
+No capture from a running model was needed. The card's `build_prompt` is in its own code
+block, so the comparison is against the reference's *expression*:
 
-Then render the same perturbation and cell through `PromptTemplate.render_chat` and diff
-the two. They must match byte for byte. Anything else — a different separator, a
-different gene count, a trailing space — is the format mismatch the spec warns about.
-
-Record the template's `fingerprint_hash()` alongside the gate. Every later run records
-it too, so a template change after the gate passes is detectable rather than silent.
-
-### 3. Reference decoder forward passes
-
-`ExpressionDecoder` in `models/cellgemma.py` is a **reconstruction** from the card's
-documented signature (`input_dim`, `hidden_dims`, `max_exp_arg=88.0`) and feature
-description. How `control_expression` combines with the hidden features is not
-documented, so three possibilities are implemented: `concat`, `scale` and `ignore`. The
-class raises `DecoderNotVerifiedError` until one of them is confirmed.
-
-**Capture:** for 5–10 genes across 2–3 perturbations, record from the real model:
-
-- the `features` tensor passed to `forward`,
-- the `control_expression` tensor passed alongside it,
-- the returned expression vector,
-- the decoder name and its `config.json`.
-
-Feed these to:
-
-```python
-from litdepth.models.cellgemma import verify_decoder_numerics
-result = verify_decoder_numerics(spec, reference_cases)
+```
+{PREAMBLE}\n\n{perturbation_text}\n\nSource: {...}\n\nMean Global prediction: {...}\nTarget: 
 ```
 
-It tries each wiring against the reference and reports which matches, within tolerance.
-If none does, the reconstruction is wrong in a way these cases can see — do not relax the
-tolerance, fix the wiring.
+wrapped as `<bos><|turn>user\n{prompt}<turn|>\n<|turn>model\n` and tokenized with
+`add_special_tokens=False`. `PromptTemplate.render` reproduces it exactly, and the three
+wrapper tokens resolve on the real tokenizer (`<bos>` 2, `<|turn>` 105, `<turn|>` 106).
 
-Use the published decoder weights (`decoders/{name}/model.safetensors`); the point is to
-verify the *wiring*, and random weights cannot do that.
+**The non-obvious part was the ranked gene list, not the layout.** The card builds
+`Source:` with `np.argsort(v)[::-1]` — ascending, reversed — so *ties come back in
+descending index order*. This repository had used a stable descending sort, which is
+equally deterministic and deterministically different. Preprocessed counts are log1p of
+small integers, so a k562 control cell has 6,219 positive genes over 136 distinct values:
+the two orderings diverge at rank 24 and differ in 868 of the top 1,000 positions, and the
+*membership* of the top 1,000 differs too. See `prereg/deviations.md` §20.
+
+Verified on all 200 shipped control cells × both ranked fields: 400 comparisons, zero
+mismatches. Run `make phase0-cpu` to re-check.
+
+Record the template's `fingerprint_hash()` alongside the gate — currently `db2e02101efb`.
+Every later run records it too, so a template change after the gate passes is detectable
+rather than silent.
+
+### 3. Reference decoder forward passes — **RESOLVED 2026-12-18, no GPU needed**
+
+The decoder is not the language model. Each `decoders/<name>/model.safetensors` is about
+**10 KB** — one `BatchNorm1d(13)` and four `Linear` layers — and the card defines the
+class in full, including the output transform. So the reference can be instantiated and
+run on a laptop, and the wiring question is answered by reading it rather than by
+inference.
+
+**What the card settles.** The 12 features are
+`[is_up, rank, len(up), len(down)] + task_one_hot(8)`, the control expression is
+**concatenated last** to make 13 inputs, and the output is
+
+```python
+ctrl_safe = ctrl - where(x >= 0, eps, -eps)      # eps = 1e-6
+exp_term  = (x / ctrl_safe).clamp(max=max_exp_arg)
+neg_delta = ctrl_safe * (exp(exp_term) - 1.0)
+delta     = where(x > 0, x, neg_delta) + eps
+```
+
+an ELU-like branch that bounds a negative delta below by `-ctrl`, so `baseline + delta`
+stays non-negative. Independent confirmation of the layout comes from the shipped
+BatchNorm statistics: every binary channel satisfies `var = p(1-p)` exactly, the four live
+task slots sum to 1.000, and slots 3–6 have `running_var == 0` because they were never hot
+in training — which is also why the normalisation needs its epsilon.
+
+**What that exposed.** The `concat` guess was right, and the rest of the forward pass was
+wrong in five ways at once: it consumed the 1-D BatchNorm parameters as weight matrices,
+skipped the normalisation, applied ReLU after the final layer, clamped the output instead
+of the exponent, and omitted the output transform entirely. Partial correctness is the
+trap here — a reconstruction that gets the interface right feels verified.
+
+**Capture:** `make capture-decoder-ref` writes
+`tests/fixtures/decoder_reference_cases.json` by running the card's class against the
+shipped weights, over control values spanning exact zero, sub-epsilon, small and ordinary
+— so the fixture exercises both branches. One decoder's weights are embedded, so the gate
+is re-checkable on a machine with neither torch nor the snapshot.
+
+**Result:** all eight shipped decoders match, worst absolute difference **1.8e-06**
+(float32 round-off). `ExpressionDecoder` still raises `DecoderNotVerifiedError` unless
+constructed with `verified=True`.
+
+Note that `bn0` and `mlp.0` in the state dict are byte-identical: the card passes
+`self.bn0` as the first element of `self.mlp`, so one module is serialised under two
+names. Applying it twice would renormalise the input and quietly change every number, so
+the layer plan skips a duplicate.
 
 ### 4. The two published figures
 

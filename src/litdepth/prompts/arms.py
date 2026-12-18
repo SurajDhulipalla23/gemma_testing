@@ -45,6 +45,7 @@ import random
 import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from typing import Any
 
 from litdepth.genes import GeneRegistry
 from litdepth.prompts.pairing import Pairing
@@ -499,24 +500,71 @@ class ArmBuilder:
             inv["has_placeholder"] = arm.placeholder in body
 
     # -- Phase 0 checks --------------------------------------------------------
-    def check_placeholder_tokenization(self, tokenizer: object) -> dict[str, dict[str, object]]:
-        """Report how each placeholder tokenizes (PROJECT_SPEC.md §3.1).
+    def check_placeholder_tokenization(
+        self, tokenizer: object, *, reference_genes: Sequence[str] = ()
+    ) -> dict[str, Any]:
+        """Report how each placeholder tokenizes (PROJECT_SPEC.md §3.1), Phase 0 gate 8.
 
-        A placeholder that explodes into many subword pieces, or that collides with a
-        real gene token, is not neutral. Run this at Phase 0 with the real tokenizer.
+        A placeholder that explodes into many subword pieces is not neutral: real gene
+        symbols are almost all a *single* token on this tokenizer, so a 7-piece
+        placeholder changes the prompt's token structure as well as its content. The arm
+        contrast then mixes "the model lost the gene's identity" with "the prompt got
+        structurally unusual", which is not the comparison arms 3/4/6 are for.
+
+        ``reference_genes`` are tokenized alongside, so the report carries the
+        comparison rather than leaving the reader to supply it. Pass real symbols from
+        the dataset in use.
+
+        Returns the per-placeholder breakdown plus a ``summary`` with the gene baseline
+        and a ``length_matched`` list: the placeholders that are a single token, which
+        is what makes a length-controlled sensitivity analysis possible.
         """
         encode = getattr(tokenizer, "encode", None)
         if encode is None:
             raise TypeError("tokenizer must expose .encode()")
-        report: dict[str, dict[str, object]] = {}
-        for token in (*ANON_SYMBOL_POOL, *DEFAULT_PLACEHOLDERS):
+
+        def ids_for(text: str) -> list[int]:
             try:
-                ids = encode(token, add_special_tokens=False)  # type: ignore[call-arg]
+                return list(encode(text, add_special_tokens=False))  # type: ignore[call-arg]
             except TypeError:
-                ids = encode(token)  # type: ignore[call-arg]
-            report[token] = {
+                return list(encode(text))  # type: ignore[call-arg]
+
+        to_tokens = getattr(tokenizer, "convert_ids_to_tokens", None)
+
+        placeholders: dict[str, dict[str, Any]] = {}
+        for token in (*ANON_SYMBOL_POOL, *DEFAULT_PLACEHOLDERS):
+            ids = ids_for(token)
+            entry: dict[str, Any] = {
                 "n_tokens": len(ids),
-                "ids": list(ids)[:16],
+                "ids": ids[:16],
                 "single_token": len(ids) == 1,
             }
-        return report
+            if to_tokens is not None:
+                try:
+                    entry["pieces"] = list(to_tokens(ids[:16]))
+                except Exception:  # pragma: no cover - tokenizer-specific
+                    pass
+            placeholders[token] = entry
+
+        gene_counts = {g: len(ids_for(g)) for g in reference_genes}
+        single_gene = [g for g, n in gene_counts.items() if n == 1]
+        summary: dict[str, Any] = {
+            "placeholder_token_counts": {t: e["n_tokens"] for t, e in placeholders.items()},
+            "length_matched": sorted(t for t, e in placeholders.items() if e["single_token"]),
+            "reference_genes": gene_counts,
+            "reference_single_token_rate": (
+                len(single_gene) / len(gene_counts) if gene_counts else None
+            ),
+        }
+        if gene_counts:
+            median_gene = sorted(gene_counts.values())[len(gene_counts) // 2]
+            summary["median_gene_tokens"] = median_gene
+            summary["placeholders_longer_than_a_gene"] = sorted(
+                t for t, e in placeholders.items() if e["n_tokens"] > median_gene
+            )
+        if not summary["length_matched"]:
+            summary["warning"] = (
+                "no placeholder is a single token, so every masked arm also changes the "
+                "prompt's token length; the sensitivity analysis cannot separate the two"
+            )
+        return {"placeholders": placeholders, "summary": summary}

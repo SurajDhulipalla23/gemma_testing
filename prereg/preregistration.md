@@ -19,16 +19,27 @@ assertion.
 
 | # | Gate | Checked by | Status |
 |---|------|-----------|--------|
-| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ |
-| 2 | Prompt template verified byte-identical to the reference pipeline | `litdepth.prompts.verify_template` | ☐ |
-| 3 | `ExpressionDecoder` reconstruction verified numerically | `litdepth.models.verify_decoder_numerics` | ☐ |
-| 4 | Decoder side-channel audit recorded | `litdepth.models.audit_decoder_inputs` | ☐ |
-| 5 | Pearson Δ aggregation pinned to whichever reproduces the card | §4.1 below | ☐ |
-| 6 | Strata table built, sanity checks pass | `scripts/build_strata.py` | ☐ |
-| 7 | Scrubbing leakage rate measured and reported | `litdepth.prompts.audit_leakage` | ☐ |
-| 8 | Placeholder tokenization checked on the real tokenizer | `ArmBuilder.check_placeholder_tokenization` | ☐ |
-| 9 | Paraphrase validation summary passes (arm 7) | `litdepth.prompts.ParaphraseValidator` | ☐ |
-| 10 | Power analysis run from pilot variance | `scripts/run_pilot.py` | ☐ |
+| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ needs GPU |
+| 2 | Prompt template verified byte-identical to the reference pipeline | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
+| 2b | `top_genes` reproduces the reference ranking on the shipped control cells | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
+| 3 | `ExpressionDecoder` reconstruction verified numerically | `scripts/capture_decoder_reference.py` + `tests/test_models.py` | ☑ 2026-12-18 |
+| 4 | Decoder side-channel audit recorded | `litdepth.models.audit_decoder_inputs` | ☐ needs GPU |
+| 5 | Pearson Δ aggregation pinned to whichever reproduces the card | §4.1 below | ☐ needs GPU |
+| 6 | Strata table built, sanity checks pass | `scripts/build_strata.py` | ☑ 2026-12-16 |
+| 7 | Scrubbing leakage rate measured and reported | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 (automated half) |
+| 8 | Placeholder tokenization checked on the real tokenizer | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
+| 9 | Paraphrase validation summary passes (arm 7) | `litdepth.prompts.ParaphraseValidator` | ☐ needs paraphrases |
+| 10 | Power analysis run from pilot variance | `scripts/run_pilot.py` | ☐ needs pilot |
+
+Gates 2, 2b, 3, 7 and 8 were cleared on a laptop at snapshot revision
+`6212145e0131d3744171739ea5232afc6aaa7c76`; the evidence is in `artifacts/phase0/`.
+Gate 3 is checked against reference outputs from the model card's *own* decoder class,
+not against this repository's reading of it.
+
+Two gates are deliberately recorded as partly met. **Gate 7** covers the automated
+leakage rate only; the 100-sentence manual audit required by §3.1 is the researcher's and
+is still outstanding. **Gate 8** is "checked and reported", not "all placeholders are
+neutral" — they are not, and §2 records what follows from that.
 
 **If gate 1 fails, the project stops at Phase 0 and diagnoses. No arm work proceeds on
 an unverified pipeline.**
@@ -81,9 +92,18 @@ persisted to `artifacts/pairings/`, and held identical across all datasets. Seed
 `20260101`.
 
 **Placeholders.** Arm 4 uses one fixed token for every gene. The primary run uses
-`GENE_A7`; sensitivity is assessed by re-running arms 3/4/6 with `[MASKED_GENE]` and
-`the target gene`, reported as a sensitivity table. If results swing on placeholder
-choice, that is reported as a finding.
+`GENE_A7`; sensitivity is assessed by re-running arms 3/4/6 with `[MASKED_GENE]`,
+`the target gene` and `XXXX`, reported as a sensitivity table. If results swing on
+placeholder choice, that is reported as a finding.
+
+`XXXX` was added on 2026-12-18, before the freeze, for a specific reason. On the real
+tokenizer 98.9% of protein-coding gene symbols are a **single token**, while `GENE_A7`
+is 5 tokens and `[MASKED_GENE]` is 7. Arms 3/4/6 therefore change the perturbation
+field's token length and subword structure as well as its content, and a drop in those
+arms is consistent both with "the identity was removed" and with "the prompt became
+structurally unusual". `XXXX` is a single token, so the sensitivity table now spans 1, 3,
+4 and 7 tokens and can separate the two. See `deviations.md` §22; the measured token
+counts are in `artifacts/phase0/`.
 
 **Perturbations dropped from an arm** (no paraphrase, no pairing partner, no sentence)
 are dropped from *that arm only* and recorded. All arm contrasts are computed on the

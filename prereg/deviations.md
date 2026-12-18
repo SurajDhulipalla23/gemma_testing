@@ -532,3 +532,127 @@ positive, because knocking out a tumour suppressor *helps* growth. Genes on the
 common-essential list average −1.04 against −0.04 for the rest.
 
 `common_essential` is 2,004 genes, from the matched 24Q2 list.
+
+---
+
+## 20. `top_genes` broke ties the wrong way, and ties are most of the list
+
+**Date:** 2026-12-18
+**Spec reference:** §2 (the prompt), standing rule #3 ("verify the prompt format
+empirically — a silent format mismatch invalidates everything").
+**Found by:** Phase 0 gate 2, on the first contact with the downloaded snapshot.
+
+The model card ranks the `Source:` and `Mean Global prediction:` gene lists with
+
+```python
+ranked = [genes[i] for i in np.argsort(v)[::-1] if v[i] > 0]
+```
+
+an **ascending** sort, reversed. Equal values therefore come back in *descending index*
+order. This repository used `np.argsort(-arr, kind="stable")` instead, with a comment
+explaining that ties were "broken by gene order for determinism". Both are deterministic;
+they are deterministically *different*.
+
+That would be pedantry if ties were rare. They are the common case. Preprocessed counts
+are log1p of small integers, so a real control cell from `controls_sample.json` has
+
+| dataset | positive genes | distinct values |
+|---------|---------------:|----------------:|
+| k562    | 6,219          | 136             |
+| tahoe   | 7,723          | 70              |
+
+Against the k562 cell the two orderings diverge at **rank 24** and differ in **868 of the
+top 1,000 positions**, and the *membership* of the top 1,000 differs too, because the tie
+order decides who makes the cut. Every prompt this harness rendered would have carried a
+materially different `Source:` field from the reference while looking completely healthy,
+and gate 1 — reproducing the card's Pearson deltas — would have failed for a reason that
+no amount of staring at the metric code would have found.
+
+**Resolution.** `top_genes` now makes the reference's exact call. Verified against the
+reference expression on all 200 shipped control cells × both fields: 400 comparisons,
+zero mismatches. The test that asserted stable tie order asserted the wrong thing and has
+been replaced by a differential test against the card's expression.
+
+**Residual fragility, recorded deliberately.** `np.argsort` defaults to a non-stable
+introsort, so tie order is in principle a NumPy implementation detail. Matching the
+reference's call is strictly better than deliberately differing from it, but a NumPy
+upgrade could in principle move it. The differential test is what would catch that.
+
+---
+
+## 21. `mean_delta_global.json` is a symbol-keyed mapping, not a positional array
+
+**Date:** 2026-12-18
+**Found by:** loading the real file; `DecoderSpec.load` raised `TypeError`.
+
+`DecoderSpec.load` assumed the shipped file was an array over the gene universe and did
+`np.asarray(payload, dtype=float)`. The real file is `{SYMBOL: float}` over 18,238 genes,
+so the load crashed outright.
+
+Crashing was the good outcome. The dangerous version of this bug is the one where a
+positional array *is* accepted and silently aligned to the wrong gene order: the shapes
+match, nothing raises, and every baseline is subtly wrong. `DecoderSpec` therefore keeps
+the **mapping** and resolves it against a requested gene order through
+`mean_delta_vector(genes)`, with `mean_delta_coverage(genes)` reporting what the table
+does not cover. A positional array is now refused with an explanation rather than
+guessed at.
+
+---
+
+## 22. Gene symbols are single tokens; the placeholders are not
+
+**Date:** 2026-12-18
+**Spec reference:** §3.1 (placeholder neutrality and the placeholder sensitivity
+analysis).
+**Found by:** Phase 0 gate 8, against the real tokenizer.
+
+On `google/cellgemma-e4b`'s tokenizer (vocabulary 282,240), **98.9% of the 19,301
+protein-coding genes in the strata table are a single token** — the ~20K gene tokens the
+card describes. The placeholders are not:
+
+| placeholder | tokens | | placeholder | tokens |
+|---|---:|---|---|---:|
+| `XXXX` | 1 | | `GENE_X` | 4 |
+| `ENTITY_X` | 3 | | `GENE_A7` | 5 |
+| `the target gene` | 3 | | `TARGET_01` | 6 |
+| | | | `[MASKED_GENE]` | 7 |
+
+So arms 3, 4 and 6 do not only remove the gene's identity: they lengthen the
+perturbation field and give it an unusual subword structure. A drop in accuracy on those
+arms is then consistent with two different stories — the model lost the identity, or the
+prompt became structurally odd — and the arm contrast cannot separate them.
+
+**Resolution.** `XXXX` is added to `DEFAULT_PLACEHOLDERS`, which is now four entries
+spanning 1, 3, 4 and 7 tokens. The spec already requires a sensitivity analysis over
+placeholders; spanning token *length* is what lets that analysis distinguish an identity
+effect from a length effect. This is a pre-freeze amendment to a preregistered arm
+parameter and is flagged in `prereg/preregistration.md` §2.
+
+**A confound that is *not* present, checked because it was suspected.** If token count
+tracked literature depth, the tokenizer itself would be a depth confound and the LDS
+would be partly an artefact of it. It does not: across the strata table, Spearman
+`n_tokens ~ literature_depth` is **−0.047** and `n_tokens ~ log_pub_count` is **−0.091**
+— significant on 19,301 genes but negligible, and single-token coverage is 97.6% for
+`Tdark` genes against 99.3% for the rest. Recorded because a null result that was
+specifically looked for is worth more than one nobody checked.
+
+---
+
+## 23. Four Phase 0 gates do not need a GPU
+
+**Date:** 2026-12-18
+
+`docs/STATUS.md` previously listed the whole of Phase 0 as blocked on weights and a GPU.
+Four gates are not: the decoder is a ~10 KB BatchNorm-plus-four-Linear MLP whose class
+the model card defines in full, and the tokenizer, the model card, `controls_sample.json`
+and `kg_sentences.json` are all small files in the same snapshot.
+
+`scripts/verify_phase0_cpu.py` runs gates 2, 2b, 3, 7 and 8 and writes
+`artifacts/phase0/`. All five pass at the pinned revision
+`6212145e0131d3744171739ea5232afc6aaa7c76`.
+
+What still needs the 15.6 GB of weights and a GPU is unchanged: gate 1 (reproduce two
+model-card Pearson deltas), gate 4 (the side-channel audit against live decoder inputs)
+and gate 5 (pin the Pearson delta aggregation). Gate 9 needs paraphrases from a
+non-Gemma instruction model, which is a separate job and not a GPU question; gate 10
+needs the pilot.

@@ -1,8 +1,12 @@
 .PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos digests \
+	phase0-cpu capture-decoder-ref \
 	strata reproduce pilot main compare analyze clean
 
 PY ?= python
 VENV ?= .venv
+
+# The pinned google/cellgemma-e4b snapshot revision the Phase 0 gates were cleared at.
+REVISION ?= 6212145e0131d3744171739ea5232afc6aaa7c76
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-14s\033[0m %s\n", $$1, $$2}'
@@ -47,6 +51,13 @@ fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small
 
 strata: ## Phase 1: build the gene-level literature-depth table
 	$(VENV)/bin/python scripts/build_strata.py --config configs/experiments/phase1_strata.yaml
+
+phase0-cpu: ## Phase 0: the gates that need the snapshot but not a GPU (2, 2b, 3, 7, 8)
+	$(VENV)/bin/python scripts/verify_phase0_cpu.py
+
+capture-decoder-ref: ## Phase 0: re-capture the decoder reference cases from the snapshot
+	$(VENV)/bin/python scripts/capture_decoder_reference.py \
+		--revision $(REVISION)
 
 reproduce: ## Phase 0: the reproduction gate (needs weights + GPU)
 	$(VENV)/bin/python scripts/reproduce_modelcard.py --config configs/experiments/phase0_reproduction.yaml
