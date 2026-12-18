@@ -24,7 +24,7 @@ assertion.
 | 2b | `top_genes` reproduces the reference ranking on the shipped control cells | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
 | 3 | `ExpressionDecoder` reconstruction verified numerically | `scripts/capture_decoder_reference.py` + `tests/test_models.py` | ☑ 2026-12-18 |
 | 4 | Decoder side-channel audit recorded | `litdepth.models.audit_decoder_inputs` | ☐ needs GPU |
-| 5 | Pearson Δ aggregation pinned to whichever reproduces the card | §4.1 below | ☐ needs GPU |
+| 5 | Pearson Δ **aggregation and gene set** pinned to whichever reproduces the card | §4.1, §4.1a below | ☐ needs GPU |
 | 6 | Strata table built, sanity checks pass | `scripts/build_strata.py` | ☑ 2026-12-16 |
 | 7 | Scrubbing leakage rate measured and reported | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 (automated half) |
 | 8 | Placeholder tokenization checked on the real tokenizer | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
@@ -194,6 +194,30 @@ date becomes determinable, and then reported separately.
 reproduces the model card, in which case the reproducing definition is adopted and the
 change is recorded in `deviations.md` *before* Phase 3 begins. One of the two is pinned
 at freeze time; neither is chosen after seeing arm results.
+
+### 4.1a Gene set for Pearson Δ (frozen rule, value pinned at Phase 0)
+
+§4.1 pins *how* the correlation is aggregated but not *over which genes*, and the two
+spaces do not coincide. The k562 decoder emits 18,238 genes; the Replogle K562 bulk
+readout measures 8,246, of which 7,528 resolve into the decoder's space through HGNC
+aliases. So 40.5% of what the model predicts is measured here, and Pearson Δ differs
+depending on the set chosen.
+
+**Rule, frozen now.** The metric is computed over the **intersection of the decoder's
+output space and the dataset's readout, after resolving both through `GeneRegistry`** —
+7,528 genes for Replogle K562. Genes the dataset does not measure are excluded rather
+than imputed; symbols are never matched literally, because literal matching silently
+discards 139 renamed genes.
+
+Whether the model card used the intersection or the full readout is not stated on it.
+Phase 0 pins that the same way it pins aggregation: whichever reproduces the published
+figure is adopted, the choice is recorded in `deviations.md` before Phase 3, and it is
+never chosen after seeing arm results. **Both the gene set and the aggregation are part
+of gate 5** — there are two unknowns in the metric definition, not one.
+
+The intersection is held **identical across arms and across comparison models**, like the
+splits. An arm scored over a different gene set is not comparable, and §7's curated
+feature models must be scored over the same set as CellGemma.
 
 ### 4.2 Secondary
 

@@ -1,0 +1,11 @@
+# SHA-256 of the evaluation datasets, as downloaded 2026-12-18.
+# Verify from the repository root with:  shasum -a 256 -c docs/dataset_digests.sha256
+#
+# Norman 2019 CRISPRa (K562) -- GEO GSE133344, filtered set.
+# Replogle 2022 K562 genome-wide -- figshare+ 20029387, doi:10.25452/figshare.plus.20029387.v1,
+#   CC BY 4.0; figshare's own md5 for the h5ad is a3dfaa94ea8724217f5ecb1e14a5f0c8 and matched.
+49529cff274aada5757e0b5ce320133437282398a22af14afc314e16eecade66  data/perturbation/norman/GSE133344_filtered_barcodes.tsv.gz
+daf30337e7f6f07096d57e0d81db784bef00c87bd1fc927f018792c2f7af81e4  data/perturbation/norman/GSE133344_filtered_cell_identities.csv.gz
+0dcba3cf4f3095b3fc1fa31b402c562bca7eea8d7d9ffd753e7b446dc37b9e3d  data/perturbation/norman/GSE133344_filtered_genes.tsv.gz
+7af10888c29be7e5be0466af100dfd6c5f1bc87f6d7cbfcb48270248d3639120  data/perturbation/norman/GSE133344_filtered_matrix.mtx.gz
+37e48c474d8b5dead4151f96ea8f5fe7bbe6beb10eeea48685b740c3f74490a2  data/perturbation/replogle_k562/K562_gwps_normalized_bulk_01.h5ad

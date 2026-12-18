@@ -16,7 +16,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | **Yes** | nothing |
 | 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
-| 0 | `litdepth reproduce` | Partly — 5 of 10 gates | a GPU, and the datasets |
+| 0 | `litdepth reproduce` | Partly — 5 of 11 gates | a GPU, and the published splits |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
 | 4 | `litdepth compare` | No | Phase 3 predictions + STRING/DepMap |
@@ -158,8 +158,13 @@ every later phase exits.
 1. The `google/cellgemma-e4b` snapshot, including `decoders/` and `kg_sentences.json`.
    **Available now** — Apache 2.0, ungated, 15.6 GB (`docs/DATA.md`).
 2. A GPU that fits a bf16 ~8B model with a 16K context.
-3. Norman and Replogle K562, with the published split definitions. Located, with
-   confidence noted per dataset, in `docs/DATA.md`.
+3. ~~Norman and Replogle K562~~ **downloaded 2026-12-18, 1.4 GB**, digests in
+   `docs/dataset_digests.sha256`. The gate needs far less than expected: the Norman
+   `filtered_` set (1.1 GB) and one 0.37 GB Replogle bulk file, not the 66 GB
+   single-cell matrix. Both parse. What is still missing is the **published split
+   definitions** — "Both Genes Seen" and "Unseen Perturbation" are the card's labels and
+   neither file carries them, so the splits have to be sourced or reconstructed from the
+   papers before the gate can score anything.
 4. ~~**Reference captures**~~ **resolved 2026-12-18, all three.** The preamble is in the
    card's code block; the stock prompt is reproduced byte-for-byte by gate 2; and the
    decoder's wiring is settled by the card's own class definition and verified to 1.8e-06

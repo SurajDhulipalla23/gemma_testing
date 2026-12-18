@@ -656,3 +656,67 @@ model-card Pearson deltas), gate 4 (the side-channel audit against live decoder 
 and gate 5 (pin the Pearson delta aggregation). Gate 9 needs paraphrases from a
 non-Gemma instruction model, which is a separate job and not a GPU question; gate 10
 needs the pilot.
+
+---
+
+## 24. Pearson Δ has two undefined parameters, not one
+
+**Date:** 2026-12-18
+**Spec reference:** §6 (metrics); `preregistration.md` §4.1, §4.1a.
+**Found by:** parsing the Replogle K562 bulk file on the day it was downloaded.
+
+The preregistration pinned Pearson Δ's *aggregation* (per-perturbation then averaged,
+versus pooled) and left the choice to whichever reproduces the model card. It said
+nothing about the **gene set** the correlation runs over, because until the data was on
+disk there was no reason to think the question existed.
+
+It does. The k562 decoder's output space is 18,238 genes — `controls_sample.json`, whose
+gene list is identical to the keys of `decoders/k562/mean_delta_global.json`. The
+Replogle K562 genome-wide **bulk** readout measures 8,246 distinct symbols. Exact symbol
+matching intersects them at 7,389; resolving the readout through HGNC aliases recovers
+139 more (`AARS`→`AARS1`, `ADPRHL2`→`ADPRS`, `C11orf49`→`CSTPP1`, …) for **7,528, or
+91.3% of the readout**. The remaining ~718 are mostly clone-style identifiers with no
+symbol in the model's space.
+
+Turned around, **only 40.5% of what the model predicts is measured by this file.** A
+Pearson Δ over the intersection and one over the full predicted vector are different
+numbers, and the card does not say which it reported.
+
+**Resolution.** `preregistration.md` §4.1a freezes the *rule* — the intersection of
+decoder output and dataset readout, both resolved through `GeneRegistry`, held identical
+across arms and comparison models — and defers the *value* to Phase 0 gate 5, which now
+pins two things rather than one.
+
+**Why alias resolution is not optional.** Matching symbols literally drops 139 genes for
+no reason other than HGNC having renamed them, and does it silently. Worse, the renamed
+set is not a random sample: `C#orf#` identifiers are disproportionately among them, and
+those are exactly the literature-thin genes the LDS is measured on. A literal join would
+therefore thin out the thin end of the depth axis — a bias pointed straight at the
+headline result.
+
+---
+
+## 25. Two file-format traps in the downloaded datasets
+
+**Date:** 2026-12-18
+
+Recorded because both fail quietly rather than loudly.
+
+**Replogle's `var` uses the legacy AnnData categorical encoding.** `var/gene_name` is an
+`int16` code array; the strings live in `var/__categories/gene_name`. Read through
+`h5py` without following `__categories`, `gene_name` comes back as integers which
+stringify into plausible-looking identifiers — producing a gene list that is the right
+*length* and entirely wrong. It cost me a round trip: the first gene-space comparison
+reported a 0-gene intersection, which is not a dataset property but a decoding bug. Read
+it with `anndata`, or follow `__categories` explicitly.
+
+**Norman's `cell_identities` is shorter than its barcode list.** 111,445 labelled cells
+against 111,668 barcodes: **223 cells carry no guide assignment.** The join must drop
+them explicitly. A left join on the barcode axis would leave 223 cells with a null
+perturbation, and a downstream `fillna` or a permissive parser would quietly file them
+as controls.
+
+Also noted for the loader: Replogle's `obs` index is
+`<n>_<SYMBOL>_<TSS>_<ENSG>`, where `<TSS>` is `P1`, `P2`, `P1P2` **or** one or more
+comma-separated `ENST` accessions, and `<ENSG>` is sometimes the literal string `nan`.
+A regex assuming the `P*` form drops about 650 of 11,258 rows.

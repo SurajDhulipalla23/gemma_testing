@@ -228,6 +228,22 @@ supplementary directory lists the files directly.
 Take the `filtered_` set: four files, about 1.1 GB. `cell_identities` is the one that
 makes it a perturbation dataset rather than a plain expression matrix.
 
+**Downloaded and parsed 2026-12-18** into `data/perturbation/norman/`. All four pass
+`gzip -t`; digests in `docs/dataset_digests.sha256`. What the files actually contain:
+
+* matrix header `33694 111668 362199631` — 33,694 genes × 111,668 cells, 362 M non-zeros.
+  The gene and barcode files have exactly 33,694 and 111,668 lines, so the axes agree.
+* `genes.tsv` is `ENSG\tSYMBOL`, tab-separated, no header.
+* `cell_identities.csv` has a header and **111,445 data rows — 223 fewer than there are
+  barcodes.** Those cells carry no guide assignment and have to be dropped on the join
+  rather than silently left unlabelled. Columns:
+  `cell_barcode, guide_identity, read_count, UMI_count, coverage, gemgroup, good_coverage,
+  number_of_cells`.
+* `guide_identity` encodes both guide positions joined by `__`, e.g.
+  `ARID1A_NegCtrl0__ARID1A_NegCtrl0` for a single (the gene paired with a negative
+  control). This is the dataset's *label* separator and says nothing about the prompt
+  separator for combinations, which remains unverified (`deviations.md` §8).
+
 ### Replogle 2022 Perturb-seq (K562 genome-wide, K562 essential, RPE1)
 
 Confidence: **high**, now pinned. `gwps.wi.mit.edu` is a Dash viewer with no file links
@@ -257,6 +273,37 @@ per cell, the single-cell file is required and this is a 66 GB download.
 Mind the three scopes, which are easy to conflate: `K562_gwps` is genome-wide,
 `K562_essential` is the essential-gene subset, and `rpe1` is **RPE1's essential-gene
 screen** — not a genome-wide replication of K562.
+
+**Downloaded and parsed 2026-12-18** into `data/perturbation/replogle_k562/`; figshare's
+md5 matched. The bulk file is a **pseudobulk matrix of 11,258 perturbations × 8,248
+readout genes**, dense float32 — one row per perturbation, which is exactly the
+granularity the LDS needs.
+
+* `obs` is indexed by `gene_transcript`, formatted `<n>_<SYMBOL>_<TSS>_<ENSG>` where
+  `<TSS>` is `P1`, `P2`, `P1P2` **or** one or more `ENST` accessions, comma-separated,
+  and the `ENSG` is occasionally the literal `nan`. A loader that assumes the `P*` form
+  silently drops ~650 rows. 9,823 distinct perturbed symbols; 738 appear more than once
+  because they were targeted at multiple TSSs.
+* `obs` also carries `control_expr`, `fold_expr`, `pct_expr`, `num_cells_filtered` and the
+  screen's own QC columns.
+* **`var` uses the legacy AnnData categorical encoding**: `var/gene_name` is an `int16`
+  code array and the strings live in `var/__categories/gene_name`. Reading `gene_name`
+  directly through `h5py` yields integers, which stringify into plausible-looking
+  nonsense rather than failing — read it through `anndata`, or follow `__categories`.
+
+**The gene spaces do not match, and this is a scoring decision rather than a bug.** The
+readout is 8,246 distinct symbols; the k562 decoder's output space is 18,238
+(`controls_sample.json`, identical to the keys of `mean_delta_global.json`). Exact symbol
+matching gives **7,389 scorable genes**; resolving readout symbols through HGNC aliases
+recovers **139 more** (`AARS`→`AARS1`, `ADPRHL2`→`ADPRS`, `C11orf49`→`CSTPP1` and so on)
+for **7,528, or 91.3% of the readout**. The remaining ~718 are mostly clone-style
+identifiers (`AC002467.1`) with no symbol in the model's space.
+
+Read the other way round, **only 40.5% of the decoder's 18,238-gene output is measured at
+all** by this file. So Pearson Δ depends on which gene set it is computed over, and
+nothing in the model card states that set. Pin it in Phase 0 alongside the
+per-perturbation-versus-pooled question (gate 5), and resolve symbols through
+`GeneRegistry` rather than matching them literally.
 
 ### Virtual Cell Challenge 2025 (H1 hESC)
 
