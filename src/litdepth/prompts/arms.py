@@ -88,7 +88,14 @@ class ArmSpec:
 
 ARM_SPECS: dict[str, ArmSpec] = {
     "1": ArmSpec(
-        "1", "full", "correct", "correct", "Reference condition; must reproduce model-card numbers"
+        "1",
+        "full",
+        "correct",
+        "correct",
+        # PROJECT_SPEC.md §2 says "must reproduce model-card numbers"; it cannot, because
+        # the splits behind them are unpublished (deviations §26-27). Gate 1 now asks for
+        # pipeline invariants instead, and this arm is still the reference condition.
+        "Reference condition: the stock prompt, unmodified",
     ),
     "2": ArmSpec(
         "2", "symbol_only", "correct", "removed", "Is the sentence doing work beyond the symbol?"

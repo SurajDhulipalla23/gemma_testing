@@ -16,7 +16,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | **Yes** | nothing |
 | 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
-| 0 | `litdepth reproduce` | Partly — 5 of 11 gates | a GPU; gate 1 cannot pass (no published splits) |
+| 0 | `litdepth reproduce` | Partly — 6 of 12 gates | a GPU (gate 1 restated; see §0.1) |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
 | 4 | `litdepth compare` | No | Phase 3 predictions + STRING/DepMap |
@@ -56,16 +56,27 @@ there exposed a tie-break bug that would have changed 868 of the top 1,000 genes
 
 ### `scripts/verify_phase0_cpu.py`
 
-The Phase 0 gates that need the snapshot but not a GPU. All five pass at revision
+The Phase 0 gates that need the snapshot but not a GPU. All six pass at revision
 `6212145e`, with the evidence written to `artifacts/phase0/`:
 
 | Gate | What it checks | Result |
 |------|----------------|--------|
+| 1a | every prompt field but the description is byte-identical across arms | pass — 200 genes × 5 buildable arms, 0 violations |
 | 2 | prompt renders byte-identical to the card's `build_prompt` | pass |
 | 2b | `top_genes` reproduces the reference ranking | pass — 400/400 fields on the shipped control cells |
 | 3 | decoder reconstruction vs the card's own class | pass — worst \|diff\| 1.8e-06 across 8 decoders |
 | 7 | scrub leakage on the real corpus | 0.0% identifier leakage over 19,088 sentences |
 | 8 | placeholder tokenization | checked and reported; see below |
+
+Gate 1a is the half of the restated gate 1 that runs without a GPU (preregistration
+§0.1). It parses each rendered prompt *structurally* — splitting on the block separator
+and checking the labels — rather than locating the description by the text it already
+knows. That distinction is the whole gate: the first implementation partitioned on the
+known description, which deleted any injected separator along with it and could not fail
+for the fault it existed to catch. The tests in `tests/test_phase0_gates.py` now build
+both faults (a field label inside a sentence, a block separator inside a sentence) and
+assert they are reported. Arms 5a/5b/6/7/9 need a pairing or paraphrases and are
+recorded as never built rather than as passing.
 
 Gate 3 is the one worth dwelling on. The decoder is not the language model: each
 `decoders/<name>/model.safetensors` is about 10 KB — one BatchNorm and four Linear
@@ -170,7 +181,12 @@ every later phase exits.
    release to inference code, weights, tokenizer and decoders — the snapshot already on
    disk. The Nadig/Replogle split is worse than missing: its test partition is defined
    partly by the VCC and Norman test sets, so it is unreconstructible from public
-   artifacts. **Gate 1 therefore cannot pass as written.** Preregistration §7's existing
+   artifacts. **Gate 1 could not pass as written, and has been restated** as format and
+   pipeline integrity (preregistration §0.1, deviations §27): gate 1a checks on CPU that
+   every prompt field except the description is byte-identical across arms, and passes;
+   gate 1b checks three ordering invariants on the frozen split and needs a GPU. The
+   card's values are still reported, labelled a reconstruction, and gate nothing.
+   Preregistration §7's existing
    in-distribution fallback is now in force, which leaves the LDS itself unaffected —
    the slope needs depth coverage, not unseen perturbations. Full account in
    [`docs/SPLITS.md`](SPLITS.md); decision recorded as deviations §26.
@@ -239,7 +255,7 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 
 ## Test coverage
 
-495 tests. The thin spots are the paths that cannot be exercised
+513 tests. The thin spots are the paths that cannot be exercised
 without the real model: `hf_backend.py` (48%) and `cli.py` (71%), whose uncovered lines
 are mostly the blocked phases' error paths, plus `cell_eval_bridge.py` (61%), which
 delegates to a package that is not installed here.

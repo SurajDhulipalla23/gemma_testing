@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from litdepth.config import load_config
+from litdepth.eval.gate1 import PIPELINE_INVARIANTS
 from litdepth.provenance import Provenance, git_dirty, write_json
 
 __all__ = ["main", "build_parser"]
@@ -315,43 +316,93 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
 
 
 def cmd_reproduce(args: argparse.Namespace) -> int:
+    """Phase 0 gate 1 -- format and pipeline integrity.
+
+    Gate 1 no longer asks for the model card's Pearson deltas. Those numbers are not
+    reachable: the splits behind them are unpublished and the Nadig/Replogle one is
+    unreconstructible (docs/SPLITS.md, deviations §26). It asks instead whether the
+    pipeline is wired correctly, which is what the reproduction stood in for.
+
+    Gate 1a (format, CPU) is checked by scripts/verify_phase0_cpu.py; this command
+    reads its artifact rather than repeating it. Gate 1b (pipeline invariants) needs
+    generation, so it needs a GPU.
+    """
+    import glob as _glob
+
     config = load_config(args.config)
     provenance = Provenance.capture(config)
     targets = config.get_path("reproduction.targets", []) or []
+    out = _gate_path(config)
 
-    print("Phase 0 — reproduction gate")
+    print("Phase 0 — gate 1: format and pipeline integrity")
     print(f"  tolerance: {config.get_path('reproduction.tolerance')}")
-    print(f"  targets:   {len(targets)}")
-    for t in targets:
-        print(f"    - {t.get('dataset')} / {t.get('split')}: Pearson Δ {t.get('cellgemma')}")
+
+    # The card's numbers are context, not a target. See docs/SPLITS.md.
+    if targets:
+        print(f"  reference values ({len(targets)}, reconstruction only — not a gate):")
+        for t in targets:
+            print(f"    - {t.get('dataset')} / {t.get('split')}: Pearson Δ {t.get('cellgemma')}")
+
+    def _fail(reason: str, **extra: object) -> int:
+        write_json(out, {"gate": 1, "passed": False, "reason": reason, **extra}, provenance)
+        print(f"\nGATE NOT PASSED: {reason}\n  recorded in {out}", file=sys.stderr)
+        return 1
 
     model_path = Path(args.model_path or config.get_path("model.path", ""))
     if not model_path.exists():
-        gate = {
-            "passed": False,
-            "reason": f"model snapshot not found at {model_path}",
-            "targets": targets,
-        }
-        out = _gate_path(config)
-        write_json(out, gate, provenance)
-        print(
-            f"\nGATE NOT PASSED: no model snapshot at {model_path}.\n"
-            "Phase 0 needs the weights, the decoders, a GPU, and the three datasets.\n"
-            "Fetch the snapshot, then re-run. Nothing downstream may proceed until this\n"
-            f"gate records passed=true in {out}.",
-            file=sys.stderr,
+        return _fail(
+            f"model snapshot not found at {model_path}",
+            remedy="python scripts/fetch_model.py --download",
         )
-        return 1
 
-    print("\nModel snapshot found. Running template, decoder and metric checks...")
-    raise SystemExit(
-        "Phase 0 execution is not implemented as an unattended path.\n"
-        "It requires: (1) rendering a stock prompt and diffing it byte-for-byte against "
-        "reference inference, (2) capturing reference ExpressionDecoder forward passes to "
-        "feed verify_decoder_numerics, and (3) scoring two documented splits.\n"
-        "Steps (1) and (2) need reference outputs captured from the model card's own "
-        "example code; this harness deliberately refuses to fabricate them. See "
-        "docs/PHASE0.md for the capture procedure."
+    # Gate 1a: read the CPU evidence rather than recomputing it. Ordered by mtime, not
+    # by name: the filenames carry a git SHA, and SHAs do not sort chronologically, so
+    # sorted(...)[-1] silently returns whichever stale artifact happens to sort last.
+    found = sorted(
+        _glob.glob("artifacts/phase0/phase0_cpu_gates.*.json"),
+        key=lambda f: Path(f).stat().st_mtime,
+    )
+    if not found:
+        return _fail(
+            "gate 1a evidence missing: no artifacts/phase0/phase0_cpu_gates.*.json",
+            remedy="make phase0-cpu",
+        )
+    cpu = json.loads(Path(found[-1]).read_text())
+    gate1a = next((g for g in cpu.get("gates", []) if str(g.get("gate")) == "1a"), None)
+    if gate1a is None:
+        return _fail(
+            "gate 1a absent from the CPU gate artifact; it predates the restatement",
+            remedy="make phase0-cpu",
+            artifact=found[-1],
+        )
+    if gate1a.get("passed") is not True:
+        return _fail(
+            "gate 1a did not pass: an arm's text restructures the prompt",
+            n_violations=gate1a.get("n_violations"),
+            artifact=found[-1],
+        )
+    if not cpu.get("all_attempted_passed", False):
+        return _fail(
+            "a CPU format gate did not pass; gate 1 subsumes them",
+            artifact=found[-1],
+            skipped=cpu.get("gates_skipped"),
+        )
+    print(f"\n  gate 1a PASS — field invariance over {gate1a.get('n_genes_checked')} genes")
+
+    # Gate 1b needs generation, and generation needs a GPU.
+    print("\n  gate 1b — pipeline invariants:")
+    for name, description in PIPELINE_INVARIANTS:
+        print(f"    - {name}: {description.splitlines()[0]}")
+
+    return _fail(
+        "gate 1b needs generation on a GPU. The decision logic is implemented and "
+        "tested (litdepth.eval.evaluate_pipeline_invariants); what is missing is the "
+        "scoring run that produces the four per-perturbation series it consumes "
+        "(stock, placeholder, baseline, upper_bound) on the frozen split. This harness "
+        "will not fabricate them.",
+        gate_1a="passed",
+        needs=["stock", "placeholder", "baseline", "upper_bound"],
+        invariants=[name for name, _ in PIPELINE_INVARIANTS],
     )
 
 

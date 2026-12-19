@@ -19,7 +19,8 @@ assertion.
 
 | # | Gate | Checked by | Status |
 |---|------|-----------|--------|
-| 1 | Phase 0 reproduction passes: two model-card Pearson Δ values reproduced to stated tolerance | `scripts/reproduce_modelcard.py` | ☐ **cannot pass as written** — splits unpublished, see deviations §26 |
+| 1a | **Format:** every prompt field except the description is byte-identical across arms, on the real corpus | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
+| 1b | **Pipeline:** the three ordering invariants of §0.1 hold on the frozen split | `litdepth reproduce` → `litdepth.eval.evaluate_pipeline_invariants` | ☐ needs GPU |
 | 2 | Prompt template verified byte-identical to the reference pipeline | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
 | 2b | `top_genes` reproduces the reference ranking on the shipped control cells | `scripts/verify_phase0_cpu.py` | ☑ 2026-12-18 |
 | 3 | `ExpressionDecoder` reconstruction verified numerically | `scripts/capture_decoder_reference.py` + `tests/test_models.py` | ☑ 2026-12-18 |
@@ -31,10 +32,55 @@ assertion.
 | 9 | Paraphrase validation summary passes (arm 7) | `litdepth.prompts.ParaphraseValidator` | ☐ needs paraphrases |
 | 10 | Power analysis run from pilot variance | `scripts/run_pilot.py` | ☐ needs pilot |
 
-Gates 2, 2b, 3, 7 and 8 were cleared on a laptop at snapshot revision
+Gates 1a, 2, 2b, 3, 7 and 8 were cleared on a laptop at snapshot revision
 `6212145e0131d3744171739ea5232afc6aaa7c76`; the evidence is in `artifacts/phase0/`.
 Gate 3 is checked against reference outputs from the model card's *own* decoder class,
 not against this repository's reading of it.
+
+### 0.1 Gate 1, restated (2026-12-18)
+
+Gate 1 asked for two model-card Pearson Δ values reproduced to ±0.03. That is not
+achievable: the splits behind those numbers are unpublished, the Nadig/Replogle one is
+unreconstructible because its test partition is defined partly by the VCC and Norman
+test sets, and the report builds its own k = 3 micro-pseudobulks from raw counts where
+this project uses the published pseudobulks (`docs/SPLITS.md`, deviations §26). A gate
+that cannot pass is not a gate; it is a permanent excuse.
+
+It is restated as **format and pipeline integrity**, in two halves, because that is what
+the reproduction was standing in for — evidence that a silent format mismatch or a
+mis-wired pipeline is not quietly invalidating everything (standing rule 3).
+
+**Gate 1a — format, on CPU.** For a deterministic sample of the real sentence corpus,
+every arm that can be built is rendered and parsed *structurally*, without using the
+description to locate itself. The prompt must split into exactly four blocks; the
+description must contain no field label; each label must appear exactly once in its own
+block; and every block except the description must be byte-identical across arms. This
+catches an arm's text restructuring the prompt around it — a paraphrase arrives from a
+third-party model and a scramble is generated, so neither is clean by assumption.
+
+**Gate 1b — pipeline, on GPU.** On the frozen split, under the gene set pinned by §4.1a,
+three relations must hold:
+
+1. **`stock_beats_baseline`** — the stock arm scores above the mean-shift baseline, with
+   a paired bootstrap interval on the difference excluding zero. The card reports
+   CellGemma above the baseline on 32 of 32 settings, so the *direction* is reproducible
+   where the magnitude is not.
+2. **`stock_below_upper_bound`** — the stock arm scores below the empirical upper bound.
+   At or above it, the metric is being computed against its own input.
+3. **`placeholder_not_below_baseline`** — the anonymised arm (4) scores no worse than the
+   baseline, within tolerance. The mean-shift prior is supplied verbatim in every prompt,
+   so a model handed it cannot do worse than it unless the prompt is malformed. This is
+   the invariant that catches a broken assembly, and it holds whatever the description
+   does.
+
+**What gate 1b deliberately does not test.** Nothing here compares the scramble or
+paraphrase arms to the stock arm. Those contrasts *are* the hypothesis. Gating on them
+would let a genuine null result — the model ignoring the description — present as a
+broken pipeline, and would let a broken pipeline present as a finding. The gate is
+confined to relations that hold whatever the answer turns out to be.
+
+The model card's two values are still recorded alongside, labelled a reconstruction, and
+reported whatever they show. They are context, never a pass condition.
 
 Two gates are deliberately recorded as partly met. **Gate 7** covers the automated
 leakage rate only; the 100-sentence manual audit required by §3.1 is the researcher's and

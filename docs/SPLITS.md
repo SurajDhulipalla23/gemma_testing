@@ -201,9 +201,17 @@ Three consequences follow, and they are not optional:
 
 Gate 1 as written — "two model-card Pearson Δ values reproduced to stated
 tolerance" — targets numbers whose splits are unpublished and, for Nadig/Replogle,
-unreconstructible. It cannot pass as specified. Changing a gate is a preregistration
-decision and is left to the researcher; deviations §26 records the finding and the
-options.
+unreconstructible. It could not pass as specified.
+
+**Decided 2026-12-18: restated as format and pipeline integrity**, in two halves
+(preregistration §0.1, deviations §27). Gate 1a checks on CPU that every prompt field
+except the description is byte-identical across arms, parsed structurally against the
+real corpus — it passes, over 200 genes and every arm that can be built. Gate 1b checks
+three ordering invariants on the frozen split and needs a GPU: the stock arm beats the
+mean-shift baseline with a bootstrap interval excluding zero, it stays below the
+empirical upper bound, and the anonymised arm does not fall below the baseline, since
+the baseline is supplied verbatim in every prompt. The card's two values are still
+reported alongside, labelled a reconstruction, and gate nothing.
 
 A further mismatch, independent of the splits: the report builds its own k = 3
 micro-pseudobulks from raw counts with OT-matched controls (§M.2.2, Table M.4),

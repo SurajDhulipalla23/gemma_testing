@@ -8,8 +8,13 @@ experiment:
   phase: 0
 
 reproduction:
+  # Tolerance for gate 1b's placeholder-vs-baseline invariant. It is no longer a
+  # tolerance on reproducing a card value; see preregistration §0.1.
   tolerance: 0.03
-  # Targets taken from the google/cellgemma-e4b model card results table.
+  # REFERENCE ONLY -- not a pass condition. The splits behind these numbers are
+  # unpublished and the Nadig/Replogle one is unreconstructible (docs/SPLITS.md,
+  # deviations §26), so gate 1 cannot be scored against them. They are reported
+  # alongside gate 1b, labelled a reconstruction, and never gate anything.
   # Values are "Pearson Δ"; the ± column is the card's own reported spread.
   targets:
     - dataset: norman
@@ -29,6 +34,9 @@ reproduction:
       baseline_spread: 0.01
 
 checks:
+  # Gate 1a. Checked by scripts/verify_phase0_cpu.py; `litdepth reproduce` reads its
+  # artifact rather than repeating the work.
+  field_invariance_across_arms: true
   verify_prompt_template: true
   verify_decoder_numerics: true
   audit_decoder_side_channel: true

@@ -1,5 +1,6 @@
 {
   "gates_checked": [
+    "1a",
     2,
     "2b",
     3,
@@ -9,13 +10,43 @@
   "gates_skipped": {},
   "all_attempted_passed": true,
   "still_needs_a_gpu": {
-    "gate 1": "reproduce two model-card Pearson deltas",
+    "gate 1b": "pipeline ordering invariants on the frozen split (gate 1a is CPU)",
     "gate 4": "decoder side-channel audit against live inputs",
     "gate 5": "pin the Pearson delta aggregation to whichever reproduces the card",
     "gate 9": "paraphrase validation -- needs paraphrases from a non-Gemma model",
     "gate 10": "power analysis from pilot variance"
   },
   "gates": [
+    {
+      "gate": "1a",
+      "name": "every field but the description is byte-identical across arms",
+      "passed": true,
+      "n_genes_sampled": 200,
+      "n_genes_checked": 200,
+      "n_protein_coding_with_sentences": 19088,
+      "arms_built": {
+        "1": 200,
+        "2": 200,
+        "3": 200,
+        "4": 200,
+        "5a": 0,
+        "5b": 0,
+        "6": 0,
+        "7": 0,
+        "8": 200,
+        "9": 0
+      },
+      "arms_never_built": [
+        "5a",
+        "5b",
+        "6",
+        "7",
+        "9"
+      ],
+      "n_violations": 0,
+      "violations": [],
+      "note": "arms 5a/5b/6/9 need a pairing and arm 7 needs paraphrases; those are reported as never built rather than as passing"
+    },
     {
       "gate": 2,
       "name": "prompt template matches the reference",
@@ -164,13 +195,13 @@
     }
   ],
   "_provenance": {
-    "git_sha": "5abc3eeab9d0d3e99012abaf5451f9a915c06dbe",
+    "git_sha": "10e25bcee9fcd2c3484eaf3a061abf707db43544",
     "git_dirty": true,
     "config_hash": "none",
     "litdepth_version": "0.1.0",
     "python_version": "3.12.4",
     "platform": "macOS-15.7.3-arm64-arm-64bit",
-    "created_utc": "2026-12-18T18:02:13+00:00",
+    "created_utc": "2026-12-19T02:00:44+00:00",
     "seeds": {},
     "model_revision": "6212145e0131d3744171739ea5232afc6aaa7c76",
     "extra": {}

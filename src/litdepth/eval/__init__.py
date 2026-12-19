@@ -12,6 +12,7 @@ from litdepth.eval.cell_eval_bridge import (
     cell_eval_available,
     compute_cell_eval_metrics,
 )
+from litdepth.eval.gate1 import PIPELINE_INVARIANTS, evaluate_pipeline_invariants
 from litdepth.eval.metrics import (
     DEFAULT_K_VALUES,
     MetricResult,
@@ -28,6 +29,8 @@ __all__ = [
     "bootstrap_ci",
     "bootstrap_difference",
     "paired_bootstrap",
+    "PIPELINE_INVARIANTS",
+    "evaluate_pipeline_invariants",
     "CacheKey",
     "GenerationCache",
     "cache_key",

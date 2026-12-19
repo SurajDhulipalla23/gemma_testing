@@ -71,6 +71,142 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def gate1a_field_invariance(
+    model_root: Path, hgnc_path: Path | None, n_genes: int = 200
+) -> dict[str, Any]:
+    """Gate 1a -- every field but the description is byte-identical across arms.
+
+    The arms are only allowed to vary the perturbation description. Everything else --
+    preamble, ``Source:``, ``Mean Global prediction:``, ``Target:`` -- must be identical
+    for a given perturbation, or the arms are not comparable and the whole design is
+    confounded by prompt structure.
+
+    Rendering makes that true by construction, which is exactly why it needs checking
+    against the real corpus rather than trusted: an arm's text is interpolated into the
+    prompt, so a sentence containing a block separator or a field label silently
+    restructures the prompt around it. Paraphrases (arm 7) arrive from a third-party
+    model and scrambles (arm 8) are generated, so neither is guaranteed clean.
+
+    Counts and digests only; sentence text is never printed.
+    """
+    kg_path = model_root / "kg_sentences.json"
+    if not kg_path.exists():
+        return {"gate": "1a", "passed": None, "reason": "kg_sentences.json not present"}
+    if hgnc_path is None or not hgnc_path.exists():
+        return {
+            "gate": "1a",
+            "passed": None,
+            "reason": "HGNC not downloaded; run make fetch-sources",
+        }
+
+    from litdepth.prompts.arms import ARM_IDS, PerturbationSpec
+
+    sentences = json.loads(kg_path.read_text())
+    registry = GeneRegistry.from_hgnc(hgnc_path, protein_coding_only=True)
+    template = PromptTemplate(preamble=load_preamble(model_root))
+
+    covered = sorted(g for g in registry.symbols if g in sentences)
+    # Deterministic sample: the gate must give the same answer on every run.
+    rng = np.random.default_rng(0)
+    sample = (
+        [covered[i] for i in rng.choice(len(covered), size=n_genes, replace=False)]
+        if len(covered) > n_genes
+        else covered
+    )
+
+    builder = ArmBuilder(registry=registry, sentences=sentences)
+    # Field content is irrelevant here; only its invariance across arms is tested.
+    source_genes = list(BASELINE_GENES)
+    mean_global_genes = list(reversed(BASELINE_GENES))
+
+    violations: list[dict[str, Any]] = []
+    arms_built: dict[str, int] = dict.fromkeys(ARM_IDS, 0)
+    n_checked = 0
+    labels = (template.source_label, template.mean_global_label, template.target_label)
+
+    for gene in sample:
+        built = builder.build_all(PerturbationSpec(gene=gene, kg_sentence=sentences[gene]))
+        if not built:
+            continue
+        n_checked += 1
+        skeletons: dict[str, str] = {}
+        for arm_id, arm in built.items():
+            arms_built[arm_id] += 1
+            prompt = template.render(arm.perturbation_text, source_genes, mean_global_genes)
+
+            # Parse the prompt structurally, the way a reader must -- WITHOUT using the
+            # description to locate itself. Splitting on the known description instead
+            # would delete any injected separator along with it and make this vacuous.
+            parts = prompt.split(template.block_sep)
+            faults: list[str] = []
+            if len(parts) != 4:
+                faults.append(f"splits into {len(parts)} blocks, expected 4")
+            else:
+                # The preamble legitimately quotes 'Source:', so the labels are counted
+                # from the description onward, never over the whole prompt.
+                for label in labels:
+                    if label in parts[1]:
+                        faults.append(f"{label!r} appears inside the description")
+                if parts[2].count(template.source_label) != 1:
+                    faults.append(
+                        f"{template.source_label!r} appears "
+                        f"{parts[2].count(template.source_label)}x in its own block"
+                    )
+                if not parts[2].startswith(template.source_label):
+                    faults.append("third block does not open with the Source label")
+                if parts[3].count(template.mean_global_label) != 1:
+                    faults.append(
+                        f"{template.mean_global_label!r} appears "
+                        f"{parts[3].count(template.mean_global_label)}x in its own block"
+                    )
+                if not parts[3].startswith(template.mean_global_label):
+                    faults.append("fourth block does not open with the Mean Global label")
+                if parts[3].count(template.target_label) != 1:
+                    faults.append(
+                        f"{template.target_label!r} appears "
+                        f"{parts[3].count(template.target_label)}x in the final block"
+                    )
+            for fault in faults:
+                violations.append({"gene_index": n_checked, "arm": arm_id, "fault": fault})
+            if faults:
+                continue
+
+            # Everything except the description block must be byte-identical across arms.
+            skeleton = template.block_sep.join([parts[0], "", parts[2], parts[3]])
+            skeletons[arm_id] = hashlib.sha256(skeleton.encode()).hexdigest()
+
+        distinct = set(skeletons.values())
+        if len(distinct) > 1:
+            by_hash: dict[str, list[str]] = {}
+            for arm_id, h in skeletons.items():
+                by_hash.setdefault(h, []).append(arm_id)
+            violations.append(
+                {
+                    "gene_index": n_checked,
+                    "fault": "arms disagree on the non-description fields",
+                    "groups": sorted(by_hash.values()),
+                }
+            )
+
+    never_built = [a for a, n in arms_built.items() if n == 0]
+    return {
+        "gate": "1a",
+        "name": "every field but the description is byte-identical across arms",
+        "passed": not violations and n_checked > 0,
+        "n_genes_sampled": len(sample),
+        "n_genes_checked": n_checked,
+        "n_protein_coding_with_sentences": len(covered),
+        "arms_built": arms_built,
+        "arms_never_built": never_built,
+        "n_violations": len(violations),
+        "violations": violations[:20],
+        "note": (
+            "arms 5a/5b/6/9 need a pairing and arm 7 needs paraphrases; those are "
+            "reported as never built rather than as passing"
+        ),
+    }
+
+
 def gate2_prompt_format(model_root: Path) -> dict[str, Any]:
     """The rendered prompt must match the card's ``build_prompt`` byte for byte."""
     preamble = load_preamble(model_root)
@@ -279,6 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         hgnc = Path(found[0]) if found else None
 
     gates = [
+        gate1a_field_invariance(model_root, hgnc),
         gate2_prompt_format(model_root),
         gate2b_top_genes(model_root),
         gate3_decoder(model_root, Path(args.fixture)),
@@ -292,7 +429,7 @@ def main(argv: list[str] | None = None) -> int:
         "gates_skipped": {g["gate"]: g.get("reason") for g in gates if g.get("passed") is None},
         "all_attempted_passed": all(g["passed"] for g in attempted),
         "still_needs_a_gpu": {
-            "gate 1": "reproduce two model-card Pearson deltas",
+            "gate 1b": "pipeline ordering invariants on the frozen split (gate 1a is CPU)",
             "gate 4": "decoder side-channel audit against live inputs",
             "gate 5": "pin the Pearson delta aggregation to whichever reproduces the card",
             "gate 9": "paraphrase validation -- needs paraphrases from a non-Gemma model",

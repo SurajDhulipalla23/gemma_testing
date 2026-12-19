@@ -776,3 +776,61 @@ corpora, which promotes WikiCrow presence from a convenience axis to the most
 mechanistically direct one, and it standardises features against 19,881 canonical
 HGNC symbols with aliases mapped — independently matching the rule §4.1a had already
 frozen.
+
+## 27. Gate 1 restated as format and pipeline integrity
+
+**Date:** 2026-12-18
+**Status:** applied; gate 1a passing, gate 1b implemented and awaiting a GPU
+**Supersedes:** the open question left by §26
+
+§26 established that gate 1 could not pass as written and listed three options without
+choosing. The choice is made: **restate it**, rather than keep a gate that can never
+pass. A permanently unmet gate stops functioning as a gate and starts functioning as an
+excuse — anything downstream can be justified by "Phase 0 was blocked anyway".
+
+The restatement is in preregistration §0.1 and is frozen before any scoring run, per
+standing rule 1. It keeps what the reproduction was actually standing in for — evidence
+against a silent format mismatch or a mis-wired pipeline (standing rule 3) — and drops
+only the part that depended on a comparable split.
+
+**Gate 1a (format, CPU, passing).** Renders every buildable arm over a deterministic
+200-gene sample of the real corpus and parses each prompt *structurally*: four blocks,
+no field label inside the description, each label exactly once in its own block, and
+every block but the description byte-identical across arms. 0 violations over 200 genes
+× 5 buildable arms. Arms 5a/5b/6/7/9 need a pairing or paraphrases and are recorded as
+never built, not as passing.
+
+**Gate 1b (pipeline, GPU, pending).** Three relations on the frozen split:
+`stock_beats_baseline`, `stock_below_upper_bound`, `placeholder_not_below_baseline`.
+Relations rather than absolute values, so they survive the loss of a comparable split.
+The decision logic is `litdepth.eval.evaluate_pipeline_invariants`, pure and tested
+including one test per invariant failing on its own; what is missing is only the scoring
+run that produces its four input series. `litdepth reproduce` now checks every
+precondition and reports precisely that, rather than refusing wholesale as it did
+before.
+
+**The deliberate omission.** Gate 1b does not compare the scramble or paraphrase arms to
+the stock arm, though that contrast would be the most natural pipeline check available.
+It is excluded because it *is* the hypothesis: gating on it would let a genuine null
+result — the model ignoring the description — present as a broken pipeline, and let a
+broken pipeline present as a finding. Every invariant that remains holds whatever the
+answer turns out to be. This is the same reasoning that keeps arms 7 and 8 as controls
+rather than as diagnostics.
+
+**A bug worth recording, because it is the failure mode this project keeps hitting.**
+The first gate 1a implementation located the description by partitioning the prompt on
+the exact text it had just interpolated. That deletes any injected separator along with
+the description, so the check could not fail for the fault it existed to catch — it
+passed on the real corpus and on a sentence carrying a `Source:` label alike. It was
+caught only because the tests were written to assert the gate *fails* on a planted
+fault, not merely that it passes on clean input. The same shape as the `literature_depth`
+sign test (§2) and the `top_genes` tie-break test (§20): a test that asserts the current
+behaviour rather than the intended one certifies the bug. Gate 1a now parses
+structurally, and the preamble's own quoted `'Source:'` is why the label counting is
+scoped to the blocks after it rather than to the whole prompt.
+
+**Divergence from PROJECT_SPEC.md, left in place.** §2 of the spec describes arm 1 as
+"Reference condition; must reproduce model-card numbers". The spec is the frozen input
+document and is not edited; `ARM_SPECS["1"]` now reads "Reference condition: the stock
+prompt, unmodified", with a comment pointing here. Arm 1 remains the reference
+condition in every other respect.
