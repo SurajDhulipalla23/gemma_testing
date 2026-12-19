@@ -1,4 +1,4 @@
-.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos fetch-wikicrow digests \
+.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos fetch-wikicrow digests arm-inputs paraphrases \
 	phase0-cpu capture-decoder-ref \
 	strata reproduce pilot main compare analyze clean
 
@@ -51,6 +51,13 @@ fetch-wikicrow: ## Phase 1: fetch the WikiCrow corpus (~152 MB) and build the ax
 
 fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small)
 	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --preamble-only --download
+
+arm-inputs: ## Arms 5a/5b/6/9: build the pairings and the coarse classes
+	$(VENV)/bin/python scripts/build_arm_inputs.py --root data/strata
+
+paraphrases: ## Arm 7: report what generating the paraphrase corpus would send
+	$(VENV)/bin/python scripts/generate_paraphrases.py --root data/strata
+	@echo "Nothing was sent. Add ANTHROPIC_API_KEY and --go to actually generate."
 
 strata: ## Phase 1: build the gene-level literature-depth table
 	$(VENV)/bin/python scripts/build_strata.py --config configs/experiments/phase1_strata.yaml

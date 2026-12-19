@@ -131,11 +131,44 @@ fingerprints them and aborts if they differ.
 Arms 7 and 8 are controls and are not optional. See `deviations.md` §1 for why the arms
 are constructions of a single field rather than of two independent fields.
 
-**Pairing.** Arms 5a/5b use a seeded permutation constrained to different GO slim
-category *and* STRING distance ≥ 3 at combined_score ≥ 700. Arm 9 uses a seeded pairing
-constrained to a shared family label. Both are computed once over the union gene set,
-persisted to `artifacts/pairings/`, and held identical across all datasets. Seed:
-`20260101`.
+**Pairing (built 2026-12-19).** Arms 5a/5b use a seeded permutation constrained to
+**disjoint** GO slim categories *and* STRING distance ≥ 3 at combined_score ≥ 700. Arm 9
+uses a seeded pairing constrained to a shared family label. Both are computed once over
+the union gene set — the 19,088 protein-coding genes with a `kg_sentences.json` entry —
+persisted to `artifacts/arm_inputs/`, and held identical across all datasets. Seed:
+`20260101`. Built by `make arm-inputs`; the measured result is below.
+
+The categories come from the official `goslim_generic` vocabulary rolled up over
+`go-basic`, not from the gene's most-annotated GO term, which is not a slim and behaves
+pathologically (`deviations.md` §29). A gene carries 4.44 categories on average, so the
+constraint is disjointness rather than inequality; for a gene with one category the two
+coincide. Annotations are read under **all** evidence codes, not the experimental subset
+used by the depth axes, because an eligibility rule built on experimental evidence
+correlates with literature depth and would remove the thin stratum from the control arms.
+
+| Input | Coverage of the 19,088 | Note |
+|---|---|---|
+| distant pairing (5a/5b) | 99.8% (19,051) | 4,609 pairs rest on the STRING constraint alone |
+| near pairing (9) | 89.2% (17,023) | 2,065 genes have no family label |
+| coarse class (6) | 87.4% (16,685) | 97 distinct classes, minimum 20 genes each |
+| paraphrase (7) | 0% | needs `scripts/generate_paraphrases.py` to be run |
+
+**Unverified distance constraints are recorded, not hidden.** 2,403 genes have no GO slim
+category at all; they remain eligible under the STRING constraint alone and every pair
+resting on that weaker guarantee is listed in the pairing's `unverified` field. Excluding
+them instead would have been the apparently safe choice and the wrong one: those genes are
+overwhelmingly the literature-thin ones (median `log_pub_count` 2.77 against 4.20, 68%
+Tdark against 17%), i.e. the stratum the slope is estimated over. The arm-5a/5b analysis
+is therefore reported twice — over all pairs, and over the 14,442 fully verified ones —
+and a disagreement between them is reported.
+
+**Arm 6's class vocabulary is fixed and auditable.** 97 phrases, all derived from the slim
+by the rule in `litdepth.prompts.classes`, every one listed in
+`artifacts/arm_inputs/arm_inputs_report.*.json`. A class must describe at least 20 genes:
+below that the phrase identifies the gene rather than a category, which would make arm 6 a
+weaker arm 1. A gene whose most specific category is smaller than that backs off to a
+broader category of its own (5 genes did); only a gene with no category at all gets no
+arm 6.
 
 **Placeholders.** Arm 4 uses one fixed token for every gene. The primary run uses
 `GENE_A7`; sensitivity is assessed by re-running arms 3/4/6 with `[MASKED_GENE]`,

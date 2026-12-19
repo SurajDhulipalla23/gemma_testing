@@ -24,6 +24,13 @@ from litdepth.strata.fetch import (
     verify_local_file,
     write_manifest,
 )
+from litdepth.strata.function import (
+    FunctionAnnotations,
+    family_labels,
+    most_specific,
+    read_function_annotations,
+    specific_mf_labels,
+)
 from litdepth.strata.gene2pubmed import load_entrez_symbol_map, publication_counts
 from litdepth.strata.goa import (
     EXPERIMENTAL_EVIDENCE_CODES,
@@ -31,11 +38,21 @@ from litdepth.strata.goa import (
     first_experimental_annotation_year,
     go_slim_categories,
 )
+from litdepth.strata.obo import Ontology, load_slim_ids, map_to_slim, parse_obo
 from litdepth.strata.pharos import TDL_LEVELS, load_tdl, tdl_is_thin
 from litdepth.strata.sources import SOURCES, Source, source_path
 from litdepth.strata.string_db import build_graph, degree_table, load_string_aliases
 
 __all__ = [
+    "FunctionAnnotations",
+    "Ontology",
+    "family_labels",
+    "load_slim_ids",
+    "map_to_slim",
+    "most_specific",
+    "parse_obo",
+    "read_function_annotations",
+    "specific_mf_labels",
     "FetchError",
     "FetchResult",
     "download_source",

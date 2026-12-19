@@ -71,8 +71,54 @@ def _digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _load_arm_inputs(arm_inputs: Path | None) -> tuple[dict[str, Any], dict[str, bool]]:
+    """Load whatever arm inputs are on disk. Absent ones are absent, not faked.
+
+    A missing pairing must not become an empty pairing: ``ArmBuilder`` raises for an arm
+    whose input it lacks, and that raise is the honest signal. Substituting a default
+    here would let arms 5a/5b/9 render against a pairing of nobody.
+    """
+    from litdepth.prompts.pairing import Pairing
+
+    found = {
+        "distant_pairing": False,
+        "near_pairing": False,
+        "coarse_classes": False,
+        "paraphrases": False,
+    }
+    extras: dict[str, Any] = {}
+    if arm_inputs is None or not arm_inputs.exists():
+        return extras, found
+
+    for key, name in (
+        ("distant_pairing", "distant_pairing.json"),
+        ("near_pairing", "near_pairing.json"),
+    ):
+        path = arm_inputs / name
+        if path.exists():
+            extras[key] = Pairing.load(path)
+            found[key] = True
+
+    classes = arm_inputs / "coarse_classes.json"
+    if classes.exists():
+        extras["coarse_classes"] = json.loads(classes.read_text())
+        found["coarse_classes"] = True
+
+    paraphrases = arm_inputs / "paraphrases.json"
+    if paraphrases.exists():
+        from litdepth.prompts.paraphrase import load_paraphrases
+
+        extras["paraphrases"] = {r.gene: r.paraphrase for r in load_paraphrases(paraphrases)}
+        found["paraphrases"] = True
+
+    return extras, found
+
+
 def gate1a_field_invariance(
-    model_root: Path, hgnc_path: Path | None, n_genes: int = 200
+    model_root: Path,
+    hgnc_path: Path | None,
+    n_genes: int = 200,
+    arm_inputs: Path | None = None,
 ) -> dict[str, Any]:
     """Gate 1a -- every field but the description is byte-identical across arms.
 
@@ -86,6 +132,13 @@ def gate1a_field_invariance(
     prompt, so a sentence containing a block separator or a field label silently
     restructures the prompt around it. Paraphrases (arm 7) arrive from a third-party
     model and scrambles (arm 8) are generated, so neither is guaranteed clean.
+
+    ``arm_inputs`` points at what ``scripts/build_arm_inputs.py`` writes: the two
+    pairings and the coarse classes. With them, arms 5a, 5b, 6 and 9 are built and
+    checked here like any other; without them they are reported as never built, which is
+    what this gate said about them before those inputs existed. Arm 7 needs a paraphrase
+    corpus (``scripts/generate_paraphrases.py``) and is reported the same way until one
+    is on disk.
 
     Counts and digests only; sentence text is never printed.
     """
@@ -114,7 +167,8 @@ def gate1a_field_invariance(
         else covered
     )
 
-    builder = ArmBuilder(registry=registry, sentences=sentences)
+    extras, inputs_found = _load_arm_inputs(arm_inputs)
+    builder = ArmBuilder(registry=registry, sentences=sentences, **extras)
     # Field content is irrelevant here; only its invariance across arms is tested.
     source_genes = list(BASELINE_GENES)
     mean_global_genes = list(reversed(BASELINE_GENES))
@@ -198,11 +252,12 @@ def gate1a_field_invariance(
         "n_protein_coding_with_sentences": len(covered),
         "arms_built": arms_built,
         "arms_never_built": never_built,
+        "arm_inputs_found": inputs_found,
         "n_violations": len(violations),
         "violations": violations[:20],
         "note": (
-            "arms 5a/5b/6/9 need a pairing and arm 7 needs paraphrases; those are "
-            "reported as never built rather than as passing"
+            "an arm whose extra input is absent is reported as never built rather than "
+            "as passing; see arm_inputs_found for which were available"
         ),
     }
 
@@ -400,6 +455,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--hgnc", default=None, help="HGNC complete set (default: search data/strata)"
     )
+    parser.add_argument(
+        "--arm-inputs",
+        default="data/arm_inputs",
+        help="pairings, coarse classes and paraphrases from build_arm_inputs.py",
+    )
     args = parser.parse_args(argv)
 
     model_root = Path(args.model_root)
@@ -415,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
         hgnc = Path(found[0]) if found else None
 
     gates = [
-        gate1a_field_invariance(model_root, hgnc),
+        gate1a_field_invariance(model_root, hgnc, arm_inputs=Path(args.arm_inputs)),
         gate2_prompt_format(model_root),
         gate2b_top_genes(model_root),
         gate3_decoder(model_root, Path(args.fixture)),

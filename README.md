@@ -77,12 +77,21 @@ given cell, and the harness aborts the sweep if they drift — see §4 of
 | 4 | A fixed placeholder symbol, no sentence — **no gene identity at all** |
 | 5a | A distant gene's sentence, re-pointed at our symbol |
 | 5b | Our sentence, re-pointed at a distant gene's symbol |
-| 6 | Symbol plus a scrubbed sentence |
+| 6 | A placeholder symbol plus a coarse class: `<placeholder> is a transporter.` |
 | 7 | **Control:** a paraphrase of the stock sentence |
 | 8 | **Control:** a scrambled sentence |
 | 9 | A near-neighbour gene's sentence |
 
 **The gap between arm 1 and arm 4, as a function of literature depth, is the result.**
+
+Five of the arms need an input beyond the gene and its sentence. `make arm-inputs` builds
+them over the 19,088 genes that have one: a distant pairing for 5a/5b (99.8% coverage,
+disjoint GO slim categories and STRING distance ≥ 3), a near pairing for 9 (89.2%, shared
+HGNC gene group or specific GO molecular-function term) and a coarse class for 6 (87.4%,
+97 phrases from the generic GO slim). Arm 7 needs a paraphrase corpus from a model outside
+the CellGemma lineage; `make paraphrases` reports what generating it would send and sends
+nothing without an API key and an explicit `--go`. Nine of the ten arms therefore render
+today and arm 7 does not — and arm 7 is the one that validates the rest.
 
 Arms 7 and 8 are not optional extras. Arm 7 (paraphrase) separates "the model uses the
 gene knowledge" from "the model is sensitive to this exact string"; arm 8 (scramble)

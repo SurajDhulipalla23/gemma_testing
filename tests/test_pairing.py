@@ -88,12 +88,56 @@ class TestDistantPairing:
         b = build_pairing(genes, kind="distant", go_slim=slim, seed=6)
         assert a.partners != b.partners
 
-    def test_genes_with_unknown_slim_are_not_paired(self):
-        """An unknown category cannot be shown to differ, so it is ineligible."""
+    def test_genes_with_unknown_slim_are_paired_but_flagged(self):
+        """An uncategorised gene stays eligible, and the pair says so.
+
+        Excluding these is the superficially safe choice. Measured on the real universe
+        it deletes most of the literature-thin stratum from arms 5a/5b, because having
+        no GO annotation at all *is* what being literature-thin looks like. They are
+        kept on the STRING constraint alone and recorded.
+        """
         genes = ["A", "B", "C", "D"]
         pairing = build_pairing(genes, kind="distant", go_slim={"A": "x", "B": "y"}, seed=1)
+        assert "C" in pairing.partners or "C" in set(pairing.partners.values())
+        assert pairing.unverified, "an unverifiable pair must be recorded, not silent"
+        for gene in pairing.unverified:
+            assert pairing.unverified[gene] == ["different_go_slim_category"]
+        # Only pairs touching an uncategorised gene are flagged, and C and D are the
+        # uncategorised ones -- so every flag must involve one of them.
+        for gene in pairing.unverified:
+            assert gene in {"C", "D"} or pairing.partners[gene] in {"C", "D"}
+
+    def test_unverified_category_can_be_switched_off(self):
+        """The strict reading is still available, for the sensitivity analysis."""
+        genes = ["A", "B", "C", "D"]
+        pairing = build_pairing(
+            genes,
+            kind="distant",
+            go_slim={"A": "x", "B": "y"},
+            seed=1,
+            allow_unverified_category=False,
+        )
         assert set(pairing.partners) <= {"A", "B"}
         assert "C" in pairing.unmatched
+        assert not pairing.unverified
+
+    def test_categories_may_be_sets_and_must_be_disjoint(self):
+        """A gene has several categories; "different" means sharing none of them."""
+        genes = ["A", "B", "C"]
+        slim = {"A": {"x", "y"}, "B": {"y", "z"}, "C": {"w"}}
+        pairing = build_pairing(genes, kind="distant", go_slim=slim, seed=1)
+        # A and B share category y, so they may never be paired with each other.
+        assert pairing.partners.get("A") != "B"
+        assert pairing.partners.get("B") != "A"
+        assert not pairing.unverified
+
+    def test_unverified_survives_a_round_trip(self, tmp_path):
+        genes = ["A", "B", "C", "D"]
+        pairing = build_pairing(genes, kind="distant", go_slim={"A": "x", "B": "y"}, seed=1)
+        path = pairing.save(tmp_path / "p.json")
+        from litdepth.prompts.pairing import Pairing
+
+        assert Pairing.load(path).unverified == pairing.unverified
 
     def test_symmetric_mode_is_mutual(self, balanced_genes):
         genes, slim, _ = balanced_genes

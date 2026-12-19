@@ -3,10 +3,11 @@
 Nothing in `data/` or `weights/` is committed. This file says what goes there, where it
 comes from, and what has to be recorded about it.
 
-**All eleven automatable sources are downloaded and checksummed** (2026-12-18). The
-registry's two derived entries — `pharos_tdl` and `wikicrow2_index` — are built by
-`make fetch-pharos` and `make fetch-wikicrow` from sources that *are* downloaded, so
-nothing is left as an unverified lead.
+**All twelve automatable sources are downloaded and checksummed** (2026-12-19), and
+`docs/strata_sources.sha256` has a row for each. The registry's three derived entries —
+`pharos_tdl`, `wikicrow2_listing` and `wikicrow2_index` — are built by `make fetch-pharos`
+and `make fetch-wikicrow` from sources that *are* downloaded, so nothing is left as an
+unverified lead.
 
 ## What is on disk, and how to check yours matches
 
@@ -23,6 +24,8 @@ cd data/strata && shasum -a 256 -c ../../docs/strata_sources.sha256
 | `gene2pubmed` | `gene2pubmed.gz` | 295,501,403 | `6239528f25b3e12e5ffdda275b333920d0201054d4133ba4944c2c4d593577a5` |
 | `gene_info_human` | `Homo_sapiens.gene_info.gz` | 5,185,685 | `e2f542531da509c11d8470b288cccceb08a99a4b43f9eac0af377ff1d033b4e2` |
 | `goa_human` | `goa_human.gaf.gz` | 15,041,996 | `db472faff1785878521693af62646546cea6af4a386609dd01c72c0554a46a30` |
+| `go_basic` | `go-basic.obo` | 32,227,785 | `b08d45b268b8c24ccb2513dbbbc7d4df9f6521c099b413f79eb31e06e0fa3bcc` |
+| `goslim_generic` | `goslim_generic.obo` | 125,864 | `a28d9dd0364e39a6dc926599bd628c524d3c389017b5398642c8cf2484d9f111` |
 | `hgnc` | `hgnc_complete_set.txt` | 17,074,561 | `40c6b8be5076a51627fad2ce94a7d3b454d02eeae29a235548b1d73834bca4ea` |
 | `kg_sentences` | `kg_sentences.json` | 30,786,275 | `789851c4a58e60f2affce93b10bcafddb6b30000aeba1f62714a02afd1e697d3` |
 | `string_info` | `9606.protein.info.v12.0.txt.gz` | 1,970,090 | `144de4b0d98c6a7dfde6ddc2591cf88657f27b989eadff4f501450c3ed1f0f1c` |
@@ -111,6 +114,8 @@ Tuesday.
 |-----|------|----------------|
 | `hgnc` | `hgnc_complete_set.txt` | Symbols, aliases, previous symbols, protein names. **Drives arm-3 scrubbing — alias coverage here bounds scrubbing quality.** |
 | `goa_human` | `goa_human.gaf.gz` | First experimental GO annotation date — the **primary** depth axis. GAF 2.2; col 7 evidence code, col 14 date. |
+| `go_basic` | `go-basic.obo` | The GO term graph, for rolling annotations up to a slim. The `basic` release is filtered to `is_a`/`part_of` and is acyclic, so ancestor walks terminate. Arms only. |
+| `goslim_generic` | `goslim_generic.obo` | The official coarse vocabulary: 40 function and 72 process terms. Feeds the arm-5a/5b distance constraint and arm 6's classes. |
 | `gene2pubmed` | `gene2pubmed.gz` | Distinct PMIDs per gene. All taxa; filter to `tax_id` 9606. |
 | `gene_info_human` | `Homo_sapiens.gene_info.gz` | Entrez ID ↔ symbol, plus the short description. |
 | `string_links` | `9606.protein.links.v12.0.txt.gz` | Hub degree (confounder) and pairing distance. Threshold `combined_score` before computing degree; the default is 700. |

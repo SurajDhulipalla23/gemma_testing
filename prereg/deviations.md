@@ -889,3 +889,112 @@ material. The arms are still built from `kg_sentences.json`. Notably
 sentence and its WikiCrow article are weakly related and are not interchangeable
 measures.
 
+
+---
+
+## 29. The arms that were never built, and the four choices that building them forced
+
+*Recorded 2026-12-19.*
+
+Five of the ten arms need an input beyond the gene and its sentence: a distant pairing
+(5a, 5b), a near pairing (9), a coarse class (6), a paraphrase (7). The code for all of
+them existed and was tested. **Nothing produced the inputs.** The pairings and classes
+were constructed only inside `litdepth demo`, over synthetic genes, with every coarse
+class hardcoded to `"a protein kinase"`, so for a real run those five arms could not be
+rendered at all — which is what gate 1a had been reporting, accurately, as
+`arms_never_built`. `scripts/build_arm_inputs.py` and `make arm-inputs` now produce them,
+and gate 1a builds nine of the ten over 200 real genes with zero field-invariance
+violations. Arm 7 is the exception and is dealt with at the end.
+
+Building them forced four decisions that are not cosmetic.
+
+**(a) The GO slim had to be a real slim.** §3.1 constrains the 5a/5b partner to a
+*different GO slim category*. The only thing available was `goa.go_slim_categories`, which
+returns the gene's most frequently annotated molecular-function term — not a slim, and
+measured on the published strata table it is pathological in both directions at once:
+**10,589 of 17,693 categorised genes (60%) land in GO:0005515, protein binding**, and
+1,114 categories hold exactly one gene. A "different category" test against a 60% bucket
+is satisfied only by the complement, and the complement is enriched for genes with few
+function annotations — that is, for literature-thin genes. The constraint would have
+systematically handed deep genes thin partners, putting a depth-correlated confound inside
+the control arm whose job is to isolate the depth effect. Two new pinned sources fix it:
+`go-basic.obo` (32.2 MB) for the term graph and `goslim_generic.obo` (126 KB) for the
+vocabulary, both from `current.geneontology.org`, digests in `docs/strata_sources.sha256`.
+Rolled up properly the vocabulary is **40 function and 72 process terms**, the largest
+single category holds 13.7% of genes, and under the most-specific selection rule exactly
+one function category and three process categories hold a single gene.
+`go_slim_categories` is kept, with its docstring's warning, because the strata table's
+`go_slim` column still reports it; the arms do not use it.
+
+**(b) All evidence codes, against this project's convention everywhere else.** Every depth
+axis filters the GAF to experimental evidence, because the question there is what the
+literature knows. For eligibility the question is what the protein does, and the same
+filter inverts into a trap: restricted to experimental codes only **55.5%** of
+protein-coding genes get any category, against **86.9%** with all codes, and the genes that
+drop out are the thin ones. An IEA annotation is weak evidence about biology and perfectly
+good evidence about which bucket a gene belongs in. `read_function_annotations` therefore
+defaults to all codes and says why in its module docstring; `tests/test_function.py`
+asserts both the default and what the experimental filter would have removed.
+
+**(c) Genes with no category stay eligible, and every such pair is flagged.** 2,403 of the
+19,088 have no GO function or process annotation whatever. Treating an unknown category as
+ineligible — what the pairing code did before — looks conservative and deletes most of the
+thin stratum from arms 5a/5b: those genes have median `log_pub_count` 2.77 against 4.20 and
+are 68% Tdark against 17%. They are now paired under the STRING constraint alone, and
+`Pairing.unverified` lists every pair that rests on it (4,609 of 19,051). The strict
+reading is still available as `allow_unverified_category=False` for the sensitivity
+analysis. This is a case where the cautious-looking choice silently removes the quantity
+being measured.
+
+**(d) HGNC gene groups stand in for Pfam, and this is a substitution, not an
+implementation.** §3.1 asks arm 9's partner to share a *Pfam family or a GO
+molecular-function leaf*. The GO half is implemented directly, with "leaf" read as
+"specific": a GAF annotates terms, not ontology leaves, so specificity is measured by how
+many genes carry the term, capped at 200 (50 → 50.4% of genes get a label, 100 → 56.5%,
+200 → 62.9%, 500 → 75.6%; past 200 the terms being admitted are the broad ones the cap
+exists to exclude). The Pfam half is **not Pfam**: no Pfam-to-symbol mapping is among this
+project's sources and the ones that exist — InterPro's `protein2ipr`, UniProt's
+`idmapping` — are tens of gigabytes for one column. HGNC gene groups are curated protein
+families keyed by the symbols already in use and cover 82.5% of protein-coding genes
+against the GO half's 62.9%; the union covers 89.7% of the pairing universe. Labels are namespaced (`HGNC:` vs a
+bare GO id) so the vocabularies cannot collide. Anything claimed about arm 9 is claimed
+about this definition of "family", not about Pfam.
+
+**Two bugs surfaced while building, both in code that had passed its tests.** The pairing
+matcher materialises every candidate set, which at 19,088 genes under a loose constraint is
+of order 3×10⁸ entries and does not fit in memory; a seeded rejection sampler now handles
+gene sets above `exhaustive_max=2000`, and the exhaustive path is kept for tight
+constraints where its repair pass earns its cost. Separately, that repair pass looked up
+"who is pointing at this gene" by scanning every assignment, inside a loop over every
+unmatched gene and every candidate — quadratic in the number of assignments, and the reason
+the first full-scale run sat at 100% CPU for seven minutes in the near pairing before being
+killed. A reverse index makes it O(1). Both paths are deterministic for a seed and both
+re-check every assigned pair against the constraint predicate itself rather than against
+the candidate cache they are auditing.
+
+**Arm 6's classes are sized by who *has* the category, not by who was *assigned* it.** The
+first implementation counted assignments, and since a broad category is only ever assigned
+to genes with nothing more specific, broad categories looked tiny: `catalytic activity`
+and `regulation of DNA-templated transcription` were both rejected as "too small", taking
+arm 6 away from precisely the genes whose annotation is coarsest. Counting genes holding
+the category raises arm 6 from 85.8% to 87.4% coverage with no gene left classless, and 5
+genes back off from a too-small specific category to a broader one of their own.
+
+**Arm 7 is still not built, and this is the honest bound on the whole study.** §3.1 requires
+paraphrases from an instruction-tuned model outside the CellGemma lineage.
+`litdepth.prompts.paraphrase` already owned the lineage check, entity preservation, symbol
+preservation, token overlap, embedding similarity and the audit sample; what was missing was
+a generator, and `scripts/generate_paraphrases.py` is now it — the Anthropic Messages API
+behind the existing `generate_paraphrases`, with whole-pass retries over the genes that fail
+validation. It is not run here: running it sends 19,088 gene descriptions to a third-party
+provider, which needs the researcher's key and the researcher's decision, so it requires
+`ANTHROPIC_API_KEY` and an explicit `--go` and otherwise reports what it would send. Until
+it is run, arm 7 renders for nobody. Arm 7 is the control that decides whether the whole
+surgery is interpretable (§3.2: if arm 7 ≪ arm 1 the study pivots to formatting
+robustness), so "nine of ten arms build" is not nine-tenths of the experiment — the missing
+tenth is the one that validates the other nine. Embedding similarity and the manual audit
+of 50 samples remain outstanding after generation, and the validation report names both.
+
+**Path change.** §2 said the pairings would be persisted to `artifacts/pairings/`; they are
+in `artifacts/arm_inputs/` alongside the classes and the report, since they are produced by
+one command and pin one set of inputs. The preregistration has been corrected to match.

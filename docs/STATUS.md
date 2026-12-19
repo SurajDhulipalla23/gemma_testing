@@ -1,7 +1,7 @@
 # Status: what runs, what does not, and what each phase needs
 
-Last updated: 2026-12-18 (sixth revision: the snapshot is downloaded and five Phase 0
-gates are cleared on CPU).
+Last updated: 2026-12-19 (seventh revision: the arm inputs are built, so nine of the
+ten arms render over the real gene set).
 
 The short version: **the harness is complete and tested; no generation has been run.**
 The model snapshot is now on disk, and the Phase 0 gates that do not need the language
@@ -16,6 +16,8 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | **Yes** | nothing |
 | 1 | `litdepth strata` | **Yes — complete** | nothing (all six axes built) |
+| — | `make arm-inputs` | **Yes — complete** | nothing (arms 5a/5b/6/9) |
+| — | `make paraphrases` | Reports only | an API key and the researcher's go-ahead (arm 7) |
 | 0 | `litdepth reproduce` | Partly — 6 of 12 gates | a GPU (gate 1 restated; see §0.1) |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
@@ -61,7 +63,7 @@ The Phase 0 gates that need the snapshot but not a GPU. All six pass at revision
 
 | Gate | What it checks | Result |
 |------|----------------|--------|
-| 1a | every prompt field but the description is byte-identical across arms | pass — 200 genes × 5 buildable arms, 0 violations |
+| 1a | every prompt field but the description is byte-identical across arms | pass — 200 genes × **9** buildable arms, 0 violations |
 | 2 | prompt renders byte-identical to the card's `build_prompt` | pass |
 | 2b | `top_genes` reproduces the reference ranking | pass — 400/400 fields on the shipped control cells |
 | 3 | decoder reconstruction vs the card's own class | pass — worst \|diff\| 1.8e-06 across 8 decoders |
@@ -75,8 +77,12 @@ knows. That distinction is the whole gate: the first implementation partitioned 
 known description, which deleted any injected separator along with it and could not fail
 for the fault it existed to catch. The tests in `tests/test_phase0_gates.py` now build
 both faults (a field label inside a sentence, a block separator inside a sentence) and
-assert they are reported. Arms 5a/5b/6/7/9 need a pairing or paraphrases and are
-recorded as never built rather than as passing.
+assert they are reported.
+
+As of 2026-12-19 the gate builds **nine of the ten arms** — 1, 2, 3, 4 and 8 for all 200
+sampled genes, 5a and 5b for 199, 6 for 176 and 9 for 173 — because the inputs those arms
+need now exist (below). Arm 7 is still reported as never built; it needs a paraphrase
+corpus that has not been generated.
 
 Gate 3 is the one worth dwelling on. The decoder is not the language model: each
 `decoders/<name>/model.safetensors` is about 10 KB — one BatchNorm and four Linear
@@ -172,6 +178,70 @@ table — all recorded in `prereg/deviations.md` §14–17:
   monotonically across it, and TP53 lands in the deepest 6% — but it is left-censored in
   the literature-rich tail and contaminated by re-dating at the recent end.
 
+### `make arm-inputs`
+
+Five of the ten arms need an input beyond the gene and its sentence. Until 2026-12-19
+nothing produced those inputs: the pairings and classes were built only inside
+`litdepth demo`, over synthetic genes, with every coarse class hardcoded to
+`"a protein kinase"`. The arms were implemented and tested; they could not be *rendered*,
+which is what gate 1a had been reporting as `arms_never_built`.
+
+`make arm-inputs` builds them over the 19,088 protein-coding genes that have a
+knowledge-graph sentence, and writes them to `artifacts/arm_inputs/` with a digest of
+every input file:
+
+| Arm | Input | Coverage | Built from |
+|-----|-------|----------|------------|
+| 5a, 5b | distant pairing | 99.8% | disjoint GO slim categories + STRING distance ≥ 3 |
+| 9 | near pairing | 89.2% | HGNC gene groups + specific GO molecular-function terms |
+| 6 | coarse class | 87.4% | the most specific adequately-populated GO slim category |
+| 7 | paraphrase | **0%** | not generated — see below |
+
+Three things are worth knowing before using them, all recorded in
+`prereg/deviations.md` §29.
+
+* **The GO slim is now a real slim.** The previous surrogate — the gene's most-annotated
+  molecular-function term — put 60% of genes in `GO:0005515` (protein binding) and left
+  1,114 one-gene categories. "Different category" against a 60% bucket is satisfied only
+  by the complement, which is enriched for genes with few function annotations: the
+  pairing would have handed deep genes thin partners systematically, putting a
+  depth-correlated confound inside the control arm. The official `goslim_generic`
+  vocabulary gives 40 function and 72 process terms, largest category 13.7%.
+* **Annotations are read under all evidence codes**, against this project's convention
+  everywhere else. Restricted to experimental codes, only 55.5% of genes get a category
+  against 86.9%, and the genes that drop out are the thin ones — so an eligibility rule
+  built on experimental evidence would delete the stratum the slope is estimated over.
+* **Genes with no category are paired anyway, and the pair is flagged.** 2,403 genes have
+  no GO annotation at all; they are 68% Tdark against 17%. They are paired on the STRING
+  constraint alone and all 4,609 such pairs are listed in the pairing's `unverified`
+  field, so the analysis can be repeated on the 14,442 fully verified pairs.
+
+Arm 9's "family" is **not Pfam**. No Pfam-to-symbol mapping is among this project's
+sources, and the ones that exist are tens of gigabytes for one column. HGNC gene groups
+are curated protein families keyed by the symbols already in use; anything claimed about
+arm 9 is claimed about that definition.
+
+### `make paraphrases` — arm 7, and why it is still not built
+
+Arm 7 is the control that decides whether the whole study is interpretable: if a
+semantics-preserving rewrite already collapses accuracy, the model is brittle to
+formatting and the surgery is confounded (§3.2). So "nine of ten arms build" is **not**
+nine-tenths of the experiment — the missing tenth is the one that validates the other
+nine.
+
+`litdepth.prompts.paraphrase` already owned the lineage check, entity preservation,
+symbol preservation, token overlap, embedding similarity and the audit sample. What was
+missing was a generator. `scripts/generate_paraphrases.py` is now one: the Anthropic
+Messages API behind the module's existing `generate_paraphrases`, with whole-pass retries
+over the genes that fail validation, and `check_generator_lineage` refusing any Gemma
+model before a single request is made.
+
+It is not run here. Running it sends 19,088 gene descriptions to a third-party provider,
+which is the researcher's decision with the researcher's key: the script requires
+`ANTHROPIC_API_KEY` *and* an explicit `--go`, and otherwise reports what it would send
+and stops. Embedding similarity and the manual audit of 50 samples are still outstanding
+after generation, and the validation report says so rather than implying they are done.
+
 ## What each blocked phase needs
 
 ### Phase 0 — the reproduction gate
@@ -254,21 +324,32 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 - **Generation is stochastic.** One generation per perturbation × cell × arm is a draw,
   not a prediction, so the spec's compute budget is a lower bound
   (`prereg/deviations.md` §7).
+- **Arms 6 and 9 are estimated over a restricted range.** Their inputs cover 87.4% and
+  89.2% of the gene set, and what is missing is depth-correlated: a gene with no GO
+  annotation and no curated family is, almost by definition, a literature-thin gene
+  (the genes without a family label are 61% Tdark against 19%). Arms 5a/5b do not have
+  this problem — 99.8% coverage, because an uncategorised gene is still pairable on
+  STRING distance — but arms 6 and 9 will have fewer thin perturbations than the other
+  arms, which is exactly the end of the axis the slope is most sensitive to. Report
+  per-arm coverage by depth decile alongside any arm-6 or arm-9 contrast.
+- **Arm 9's "family" is not Pfam.** HGNC gene groups stand in; `prereg/deviations.md` §29
+  records the substitution and why no Pfam mapping is among the sources.
 - **Combo-arm separator unverified.** How multiple fields are joined in the perturbation
   description is not documented on the card; every combo arm carries a flag saying so
   (§8).
-- **Source verification is reachability, not format.** Ten of the twelve registry
-  entries are `verified=True` with a date and a size. That is not a format check: the
-  parser is the format check, the first time it reads the file — and this round it
-  caught two more (`prereg/deviations.md` §20–21). The two that are not downloaded,
-  `pharos_tdl` and `wikicrow2_index`, are *derived* by `make fetch-pharos` and
-  `make fetch-wikicrow` from sources that are.
+- **Source verification is reachability, not format.** Thirteen of the seventeen
+  registry entries are `verified=True` with a date and a size. That is not a format
+  check: the parser is the format check, the first time it reads the file — and this
+  round it caught two more (`prereg/deviations.md` §20–21). Of the four that are not,
+  three are *derived* — `pharos_tdl`, `wikicrow2_listing` and `wikicrow2_index`, built by
+  `make fetch-pharos` and `make fetch-wikicrow` from sources that are — and the fourth is
+  the rejected 2023 WikiCrow release, kept so it is not re-adopted.
 - **`(1|dataset)` with three levels.** Fitted as fixed effects by default; three levels
   is too few to estimate a variance component (§3).
 
 ## Test coverage
 
-537 tests. The thin spots are the paths that cannot be exercised
+608 tests. The thin spots are the paths that cannot be exercised
 without the real model: `hf_backend.py` (48%) and `cli.py` (71%), whose uncovered lines
 are mostly the blocked phases' error paths, plus `cell_eval_bridge.py` (61%), which
 delegates to a package that is not installed here.

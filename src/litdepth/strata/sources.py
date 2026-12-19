@@ -75,6 +75,40 @@ SOURCES: dict[str, Source] = {
             "revised."
         ),
     ),
+    "go_basic": Source(
+        key="go_basic",
+        verified=True,
+        verified_on="2026-12-19",
+        size_bytes=32227785,
+        filename="go-basic.obo",
+        url="https://current.geneontology.org/ontology/go-basic.obo",
+        purpose="The GO term graph: ancestors, names and aspects, for slim mapping.",
+        required_for=("arms:distant_pairing", "arms:near_pairing", "arms:coarse_class"),
+        notes=(
+            "The 'basic' release is the right one here: it is filtered to is_a and "
+            "part_of and is guaranteed acyclic, so walking ancestors terminates and a "
+            "term's slim category does not depend on which regulates-edge was followed. "
+            "Only the term graph is taken from this file -- the annotations come from "
+            "goa_human."
+        ),
+    ),
+    "goslim_generic": Source(
+        key="goslim_generic",
+        verified=True,
+        verified_on="2026-12-19",
+        size_bytes=125864,
+        filename="goslim_generic.obo",
+        url="https://current.geneontology.org/ontology/subsets/goslim_generic.obo",
+        purpose="The official generic GO slim: the coarse category vocabulary.",
+        required_for=("arms:distant_pairing", "arms:coarse_class"),
+        notes=(
+            "PROJECT_SPEC.md 3.1 asks for a 'different GO slim category' constraint. "
+            "Without this file the only available surrogate was the gene's most-annotated "
+            "GO term, which puts 60% of genes in GO:0005515 (protein binding) and leaves "
+            "1,114 singleton categories -- see prereg/deviations.md 29. This file is the "
+            "real vocabulary: a few dozen terms per aspect, applied uniformly."
+        ),
+    ),
     "gene2pubmed": Source(
         key="gene2pubmed",
         verified=True,

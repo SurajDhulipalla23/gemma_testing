@@ -228,21 +228,55 @@ def generate_paraphrases(
     *,
     generator_name: str,
     registry: GeneRegistry | None = None,
+    workers: int = 1,
+    on_done: Callable[[int, int], None] | None = None,
 ) -> list[ParaphraseRecord]:
-    """Generate paraphrases with a caller-supplied text-to-text callable."""
+    """Generate paraphrases with a caller-supplied text-to-text callable.
+
+    ``workers`` > 1 runs ``generate`` on a thread pool, which is what makes a
+    19,088-sentence corpus finish in hours rather than days against a network API.
+    ``generate`` must then be safe to call from several threads at once. The returned
+    records are in ``sentences`` order either way, so a corpus does not depend on how
+    many workers produced it; only the prompt hash and the text do.
+
+    ``on_done(completed, total)`` is called as results arrive, for progress reporting.
+    It is handed counts, never text.
+    """
     import hashlib
 
     check_generator_lineage(generator_name)
-    out: list[ParaphraseRecord] = []
-    for gene, sentence in sentences.items():
+
+    items = list(sentences.items())
+    prompts: list[tuple[str, str, str]] = []
+    for gene, sentence in items:
         symbol = registry.canonical(gene) if registry else gene.upper()
-        prompt = PARAPHRASE_INSTRUCTION.format(symbol=symbol, sentence=sentence)
-        text = generate(prompt).strip().strip('"')
+        prompts.append(
+            (gene, sentence, PARAPHRASE_INSTRUCTION.format(symbol=symbol, sentence=sentence))
+        )
+
+    texts: list[str | None] = [None] * len(prompts)
+    if workers > 1 and len(prompts) > 1:
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(generate, pr[2]): i for i, pr in enumerate(prompts)}
+            for done, future in enumerate(as_completed(futures), start=1):
+                texts[futures[future]] = future.result()
+                if on_done is not None:
+                    on_done(done, len(prompts))
+    else:
+        for i, (_gene, _sentence, prompt) in enumerate(prompts):
+            texts[i] = generate(prompt)
+            if on_done is not None:
+                on_done(i + 1, len(prompts))
+
+    out: list[ParaphraseRecord] = []
+    for (gene, sentence, prompt), text in zip(prompts, texts):
         out.append(
             ParaphraseRecord(
                 gene=gene.upper(),
                 original=sentence,
-                paraphrase=text,
+                paraphrase=(text or "").strip().strip('"'),
                 generator=generator_name,
                 prompt_sha256=hashlib.sha256(prompt.encode()).hexdigest()[:16],
             )

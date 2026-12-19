@@ -9,6 +9,7 @@ from litdepth.prompts.arms import (
     PerturbationSpec,
     RenderedArm,
 )
+from litdepth.prompts.classes import class_phrase, class_vocabulary, coarse_classes
 from litdepth.prompts.pairing import Pairing, PairingError, build_pairing
 from litdepth.prompts.paraphrase import (
     ParaphraseRecord,
@@ -45,6 +46,9 @@ __all__ = [
     "Pairing",
     "PairingError",
     "build_pairing",
+    "class_phrase",
+    "class_vocabulary",
+    "coarse_classes",
     "ParaphraseRecord",
     "ParaphraseValidator",
     "load_paraphrases",
