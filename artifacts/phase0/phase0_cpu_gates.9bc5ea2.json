@@ -195,13 +195,13 @@
     }
   ],
   "_provenance": {
-    "git_sha": "10e25bcee9fcd2c3484eaf3a061abf707db43544",
-    "git_dirty": true,
+    "git_sha": "9bc5ea295017364a29299e857367d65c6ace0d32",
+    "git_dirty": false,
     "config_hash": "none",
     "litdepth_version": "0.1.0",
     "python_version": "3.12.4",
     "platform": "macOS-15.7.3-arm64-arm-64bit",
-    "created_utc": "2026-12-19T02:00:44+00:00",
+    "created_utc": "2026-12-19T03:24:57+00:00",
     "seeds": {},
     "model_revision": "6212145e0131d3744171739ea5232afc6aaa7c76",
     "extra": {}
