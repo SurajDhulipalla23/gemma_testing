@@ -90,9 +90,12 @@ bounds how much of any arm-1 advantage is the mere presence of fluent text. A re
 without them is not interpretable, and the preregistration treats them as part of the
 experiment rather than as robustness checks.
 
-Literature depth is measured on five axes, with first experimental GO annotation year as
+Literature depth is measured on six axes, with first experimental GO annotation year as
 the primary one: distinct PMIDs (`gene2pubmed`), Pharos target development level,
-knowledge-sentence availability and length, and WikiCrow corpus presence.
+knowledge-sentence availability and length, STRING hub degree, and WikiCrow entry
+presence and length. WikiCrow is the one axis that measures literature the model was
+*shown* rather than literature that exists — the technical report makes it 10% of
+CellGemma's pretraining mixture.
 
 ## Layout
 

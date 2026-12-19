@@ -175,8 +175,14 @@ analysis.
    operational definition of literature-thin and appears in the headline figure.
 3. `has_kg_sentence`, `kg_sentence_chars`, `kg_sentence_tokens` — description
    availability and length, measured on the model's own `kg_sentences.json`.
-4. `wikicrow_present`, `wikicrow_chars` — reported **only if** the corpus is obtainable;
-   otherwise reported as unavailable, never imputed.
+4. `wikicrow_present`, `wikicrow_status`, `wikicrow_chars` — WikiCrow entry presence
+   and length, measured on the **2024-10-23 `wikicrow2` release** (frozen 2026-12-18;
+   19,249 articles; 95.5% coverage of the protein-coding set). The report makes this
+   corpus 10% of CellGemma's pretraining mixture, so it is the one axis that measures
+   literature the model was *shown* rather than literature that exists. Length is in
+   characters, never file bytes. `wikicrow_status` is three-valued — `article`,
+   `empty`, `absent` — and the three are never pooled: see `deviations.md` §28, which
+   also records why the earlier 2023 release is rejected rather than merely unused.
 
 Because the spec names a year as the primary axis but writes the regressor as a log
 quantity, both are emitted and the regression uses standardised depth. See

@@ -3,8 +3,10 @@
 Nothing in `data/` or `weights/` is committed. This file says what goes there, where it
 comes from, and what has to be recorded about it.
 
-**The ten automatable sources are downloaded and checksummed** (2026-12-16). Only
-WikiCrow is still manual, and it remains an unverified lead — see §"Manual sources" below.
+**All eleven automatable sources are downloaded and checksummed** (2026-12-18). The
+registry's two derived entries — `pharos_tdl` and `wikicrow2_index` — are built by
+`make fetch-pharos` and `make fetch-wikicrow` from sources that *are* downloaded, so
+nothing is left as an unverified lead.
 
 ## What is on disk, and how to check yours matches
 
@@ -31,6 +33,21 @@ cd data/strata && shasum -a 256 -c ../../docs/strata_sources.sha256
 
 Total 858 MB. Regenerate this table with `make digests` after a fetch; a test fails if
 it drifts from the registry.
+
+**WikiCrow is pinned differently, because it is a bucket of 19,249 objects rather than a
+file.** `shasum -c` has no row to offer for that, so the pin is the bucket's own saved
+listing, which carries an md5 and a size per object; `make fetch-wikicrow` verifies every
+article against it on each run, including re-runs, so a silently changed article is
+caught rather than cached. Both derived files are recorded in `data/strata/MANIFEST.json`
+and excluded from the table above (see `Source.prefix`):
+
+| Key | File | Bytes | SHA-256 |
+|-----|------|-------|---------|
+| `wikicrow2_listing` | `wikicrow2_listing.json` | 2,879,331 | `0da7bf5fe124454a9e1b2762f404dd33862e0f3caf3fa025e8c4830e2cbf346f` |
+| `wikicrow2_index` | `wikicrow2_index.tsv` | 976,915 | `a58f9aa3ea852a51a3e9e21b2892671f4bb04b4d2850bee993cae7005d36fb09` |
+
+The corpus itself is a further 152.3 MB across 19,249 `.txt` files, so a full local
+`data/strata` is about 1.03 GB.
 
 `pharos_tdl_uniprot` is TCRD **v6.13.4 (2022-09-08)** and is keyed by UniProt accession;
 `make fetch-pharos` joins it to HGNC symbols and writes `pharos_targets.tsv`, which is
@@ -137,15 +154,36 @@ The knowledge-graph sentences the model is **actually given**. Ships inside the
 This is the source material for every arm, and the axis closest to what the model sees.
 Without it there is no arm 1, so there is no experiment.
 
-### `wikicrow` → `data/wikicrow/`
+### `wikicrow2_corpus` → `data/strata/wikicrow2/`
 
-Reference-corpus presence and entry length (axis 5). CellGemma's pretraining includes
-WikiCrow gene summaries.
+Reference-corpus presence and entry length (axis 5), and the only axis that measures
+literature the model was *shown*: the technical report makes WikiCrow **10% of
+CellGemma's pretraining mixture**.
 
-If the corpus is not obtainable, **this axis is reported as unavailable**. Do not
-substitute a proxy and call it corpus presence — "appears in some gene-summary corpus" is
-a different variable from "appears in the corpus this model was trained on", and
-conflating them would turn a confound into a finding.
+19,249 per-gene `.txt` objects, ~152 MB, dated 2024-10-23, from the public bucket
+`gs://fh-public/wikicrow2/`. `make fetch-wikicrow` lists the bucket, pins the listing at
+`data/strata/wikicrow2_listing.json` (the per-object md5 lives there; the bucket has no
+release identifier of its own), downloads every article verifying it against that md5,
+and derives `data/strata/wikicrow2_index.tsv` — `symbol`/`n_chars`/`n_bytes`/`md5`,
+which is what the strata builder reads, so the table's input is one small hashable file
+rather than 19,249 objects.
+
+Three things to know before using it:
+
+* **Use `wikicrow2/`, not `wikicrow/`.** The 2023 release is rejected: it left a
+  217-character boilerplate placeholder for genes that already had good Wikipedia
+  articles, so TP53 is 220 B and the axis carries no depth signal at all. Spearman
+  between the two releases' lengths is 0.13. Full evidence in
+  `prereg/deviations.md` §28.
+* **Lengths are characters, not bytes.** A1BG is 8,508 characters in 8,520 bytes.
+* **672 articles are empty, and they skew *deep*** (MYC is one), so they are generation
+  failures rather than thin genes, while the 206 genes with no object at all are
+  genuinely thin. `wikicrow_status` keeps `article` / `empty` / `absent` apart; both
+  non-article states give a null length and neither is imputed.
+
+Do not substitute a proxy and call it corpus presence — "appears in some gene-summary
+corpus" is a different variable from "appears in the corpus this model was trained on",
+and conflating them would turn a confound into a finding.
 
 ## Model weights
 

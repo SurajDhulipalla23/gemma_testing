@@ -1,4 +1,4 @@
-.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos digests \
+.PHONY: help install dev test lint fmt sources fetch-sources fetch-model fetch-preamble fetch-pharos fetch-wikicrow digests \
 	phase0-cpu capture-decoder-ref \
 	strata reproduce pilot main compare analyze clean
 
@@ -45,6 +45,9 @@ digests: ## Refresh docs/strata_sources.sha256 from the local manifest
 fetch-pharos: ## Phase 1: build the Pharos TDL table (the headline stratum)
 	$(VENV)/bin/litdepth fetch-sources --sources pharos_tdl_uniprot --download
 	$(VENV)/bin/python scripts/fetch_pharos.py
+
+fetch-wikicrow: ## Phase 1: fetch the WikiCrow corpus (~152 MB) and build the axis-5 index
+	$(VENV)/bin/python scripts/fetch_wikicrow.py --root data/strata --download
 
 fetch-preamble: ## Phase 0: fetch only README.md and extract the preamble (small)
 	$(VENV)/bin/python scripts/fetch_model.py --local-dir weights/cellgemma-e4b --preamble-only --download

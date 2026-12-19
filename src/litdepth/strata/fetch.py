@@ -150,6 +150,22 @@ def download_source(
             ),
         )
 
+    if source.prefix:
+        # A bucket prefix, not a file. Streaming it to `target` would write a body at a
+        # path that is a *directory*, and the `present` branch below would try to
+        # sha256 that directory on the next run.
+        return FetchResult(
+            key=source.key,
+            filename=source.filename,
+            path=str(target),
+            status="skipped",
+            url=source.url,
+            detail=(
+                f"{source.key} is a bucket prefix holding many objects, not a single "
+                f"file; this fetcher handles one URL per file. {source.notes}"
+            ),
+        )
+
     if target.exists() and not force:
         size = target.stat().st_size
         size_ok, detail = _size_verdict(size, source.size_bytes)
@@ -308,7 +324,21 @@ def fetch_sources(
         target = Path(root) / source.filename
 
         if not download:
-            if target.exists():
+            if source.prefix:
+                results.append(
+                    FetchResult(
+                        key=key,
+                        filename=source.filename,
+                        path=str(target),
+                        status="skipped",
+                        url=source.url,
+                        detail=(
+                            "bucket prefix, not a single file; fetched by its own "
+                            f"script. {source.notes}"
+                        ),
+                    )
+                )
+            elif target.exists():
                 results.append(verify_local_file(source, root))
             elif source.url is None:
                 results.append(

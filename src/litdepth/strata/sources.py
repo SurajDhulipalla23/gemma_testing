@@ -36,6 +36,13 @@ class Source:
     #: by orders of magnitude is a different release, whatever the URL says.
     size_bytes: int | None = None
     manual: bool = False
+    #: True when ``url`` names a *bucket prefix* holding many objects rather than one
+    #: file. The single-file fetcher cannot handle these -- it would hash a directory --
+    #: so it skips them and a dedicated script fetches them instead. They are also
+    #: excluded from ``docs/strata_sources.sha256``, which exists for ``shasum -c`` and
+    #: has no row to offer for 19,249 objects; the pin for a prefix source is the saved
+    #: bucket listing, which carries a per-object md5, and its name is in ``notes``.
+    prefix: bool = False
     notes: str = ""
     required_for: tuple[str, ...] = ()
 
@@ -208,22 +215,82 @@ SOURCES: dict[str, Source] = {
             "there is no arm 1, and therefore no experiment."
         ),
     ),
-    "wikicrow": Source(
-        key="wikicrow",
-        filename="wikicrow/",
+    "wikicrow2_listing": Source(
+        key="wikicrow2_listing",
+        filename="wikicrow2_listing.json",
+        url=None,
+        purpose="The pin for the WikiCrow corpus: per-object md5 and size.",
+        manual=True,
+        required_for=("axis:wikicrow_presence",),
+        notes=(
+            "Derived, not downloaded: `make fetch-wikicrow` saves the bucket's own JSON "
+            "listing here. The bucket publishes no release identifier, so this file is "
+            "what pins the corpus -- it carries an md5 and a size for each of the 19,249 "
+            "objects, and the fetch script verifies every article against it."
+        ),
+    ),
+    "wikicrow2_index": Source(
+        key="wikicrow2_index",
+        filename="wikicrow2_index.tsv",
         url=None,
         purpose="Reference-corpus presence and entry length (axis 5).",
         manual=True,
         required_for=("axis:wikicrow_presence",),
         notes=(
-            "CellGemma pretraining includes WikiCrow gene summaries. If the corpus is "
-            "not obtainable, this axis is reported as unavailable -- do not substitute a "
-            "proxy and call it corpus presence. Checked 2026-12-15: wikicrow.ai resolves "
-            "(200), but the only release this project could confirm is the 240-article "
-            "preview from the PaperQA2 paper, not the full ~20k-gene set. Treat axis 5 as "
-            "unavailable until the full corpus is confirmed: a presence flag computed "
-            "over 240 genes would read as 'absent' for almost every gene and would "
-            "correlate with depth for the wrong reason."
+            "Derived, not downloaded: `make fetch-wikicrow` lists the public bucket "
+            "gs://fh-public/wikicrow2/, downloads all 19,249 per-gene articles "
+            "(verifying each against the bucket's own md5), and writes this index of "
+            "symbol -> character count. The index is what the strata builder reads, so "
+            "the table's input is one small hashable file rather than 19,249 objects, "
+            "exactly as `pharos_tdl` is derived from `pharos_tdl_uniprot`. The corpus "
+            "itself lands in data/strata/wikicrow2/ and is gitignored."
+        ),
+    ),
+    "wikicrow2_corpus": Source(
+        key="wikicrow2_corpus",
+        prefix=True,
+        filename="wikicrow2/",
+        url="https://storage.googleapis.com/fh-public/wikicrow2/",
+        verified=True,
+        verified_on="2026-12-18",
+        size_bytes=152_300_000,
+        purpose="The WikiCrow gene-summary corpus CellGemma was pretrained on.",
+        manual=True,
+        required_for=("axis:wikicrow_presence",),
+        notes=(
+            "A bucket prefix, not a file: 19,249 per-gene .txt objects totalling "
+            "~152 MB, dated 2024-10-23, covering 98.9% of approved protein-coding HGNC "
+            "symbols. This is the release reference [51] of the CellGemma technical "
+            "report (Skarlinski et al., arXiv:2409.13740) names in its data-availability "
+            "statement, and the report lists WikiCrow as 10% of the pretraining mixture. "
+            "The per-object md5 comes from the bucket's JSON listing, which "
+            "`scripts/fetch_wikicrow.py` saves as wikicrow2_listing.json; size_bytes "
+            "here is the corpus total and is not checked by the single-file size "
+            "tripwire. 672 articles are zero bytes -- generation failures, not thin "
+            "genes, since MYC is among them -- and are read as absent (see "
+            "descriptions.load_wikicrow_index)."
+        ),
+    ),
+    "wikicrow": Source(
+        key="wikicrow",
+        prefix=True,
+        filename="wikicrow_v1_rejected/",
+        url="https://storage.googleapis.com/fh-public/wikicrow/",
+        purpose="REJECTED earlier WikiCrow release; kept so it is not re-adopted.",
+        manual=True,
+        required_for=(),
+        notes=(
+            "Do not use this release as a depth axis. 19,255 objects dated 2023-12-08. "
+            "The 2023 run deliberately skipped genes that already had good Wikipedia "
+            "articles and left a placeholder instead, so the best-studied genes get the "
+            "*shortest* files: TP53 220 B, EGFR 249 B, KRAS 221 B, GAPDH 259 B, all "
+            "sharing a 217-character boilerplate prefix. Median length is 232 B for a "
+            "panel of famous genes against 236 B for C#orf# genes -- no discrimination "
+            "at all, and if anything inverted. Spearman against wikicrow2 length is "
+            "0.13, and below 500 B the two releases' gene sets overlap with Jaccard "
+            "0.011, so the choice of release very nearly *is* the axis. Recorded with "
+            "evidence (2026-12-18) because this release predates the model and so looks "
+            "like the safer pick; it is not. Use wikicrow2_corpus."
         ),
     ),
 }

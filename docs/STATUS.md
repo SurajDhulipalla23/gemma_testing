@@ -15,7 +15,7 @@ This file exists so that "it doesn't run yet" is never ambiguous about *why*.
 |-------|-----------|-------------|------------|
 | — | `litdepth demo` | **Yes** | nothing |
 | — | `litdepth verify-template` | **Yes** | nothing |
-| 1 | `litdepth strata` | **Yes — complete** | nothing (all five axes built) |
+| 1 | `litdepth strata` | **Yes — complete** | nothing (all six axes built) |
 | 0 | `litdepth reproduce` | Partly — 6 of 12 gates | a GPU (gate 1 restated; see §0.1) |
 | 2 | `litdepth pilot` | No | Phase 0 gate + weights + Replogle + strata |
 | 3 | `litdepth main` | No | Phase 0 gate + Phase 2 power result |
@@ -120,13 +120,21 @@ in `artifacts/strata_table/`, committed as the citable artifact §4 asks for.
 | `log_pub_count` | 99.6% | `gene2pubmed` |
 | `tdl_rank` | 98.5% | Pharos/TCRD v6.13.4, joined to HGNC |
 | `kg_sentence_chars` | 98.9% | the model's own `kg_sentences.json` |
+| `wikicrow_chars` | 95.5% | WikiCrow `wikicrow2` release, 2024-10-23 |
 | `string_degree` | 81.0% | STRING v12, score ≥ 700 |
 
-**All five axes are built and the sanity gate reports the table complete.** TDL yields
+**All six axes are built and the sanity gate reports the table complete.** TDL yields
 4,452 `Tdark` genes — the literature-thin stratum the whole experiment turns on — and
 median publication count falls monotonically across the levels (Tclin 238, Tchem 162,
 Tbio 71, Tdark 14). TDL is pinned at TCRD v6.13.4 (2022-09-08) rather than taken from the
 live API, which cannot be pinned and fails unsafely; see `prereg/deviations.md` §18.
+
+The axes agree in direction without being redundant, which is what §8 asks of them. The
+newest one behaves best: `wikicrow_chars` correlates +0.75 with `log_pub_count`, −0.59
+with `tdl_rank` and −0.43 with `depth_year` — every sign correct for a deep-upward axis,
+and all well under the 0.95 collinearity threshold. It correlates only +0.25 with
+`kg_sentence_chars`, so the model's own knowledge-graph sentence and its WikiCrow article
+are measuring different things and are not interchangeable.
 
 **DepMap essentiality is in too**, pinned to 24Q2 Public: `gene_effect` covers 94.1% of
 protein-coding genes and `common_essential` flags 2,004. It is a confounder in the
@@ -140,10 +148,15 @@ the "adjusted" LDS would not have been adjusted for essentiality and nothing dow
 could have told — an all-NaN covariate looks exactly like one with no signal
 (`prereg/deviations.md` §19b).
 
-**WikiCrow is now the only outstanding source**, and it stays unavailable: only the
-240-article preview is confirmable, not the full ~20k set. Axis 5 is reported as
-unavailable rather than imputed, which is what the spec requires. Nothing blocks the
-headline figure.
+**WikiCrow is now in, and the registry's note about it was wrong.** It recorded only a
+240-article preview as confirmable; the full corpus is public, and the strata table has
+all six axes as of 2026-12-18. It is also the axis that matters most mechanistically —
+the technical report makes WikiCrow 10% of CellGemma's pretraining mixture, so it
+measures literature the model was *shown* rather than literature that exists. Two traps
+came with it, both recorded in `prereg/deviations.md` §28: the 2023 release carries no
+depth signal at all (TP53's article is a 220-byte placeholder) and is rejected with
+evidence, and the 672 empty articles skew *deep* rather than thin, MYC among them, so
+they are read as missing rather than as zero-length.
 
 Three things turned up on the first real build and are worth knowing before reading the
 table — all recorded in `prereg/deviations.md` §14–17:
@@ -247,15 +260,15 @@ Needs Phases 3 and 4. Already runs on synthetic results.
 - **Source verification is reachability, not format.** Ten of the twelve registry
   entries are `verified=True` with a date and a size. That is not a format check: the
   parser is the format check, the first time it reads the file — and this round it
-  caught two more (`prereg/deviations.md` §20–21). Of the remaining two, `pharos_tdl` is
-  derived rather than downloaded, and WikiCrow is **unconfirmed at full scale**, so axis
-  5 is reported unavailable rather than computed over the 240-article preview.
+  caught two more (`prereg/deviations.md` §20–21). The two that are not downloaded,
+  `pharos_tdl` and `wikicrow2_index`, are *derived* by `make fetch-pharos` and
+  `make fetch-wikicrow` from sources that are.
 - **`(1|dataset)` with three levels.** Fitted as fixed effects by default; three levels
   is too few to estimate a variance component (§3).
 
 ## Test coverage
 
-513 tests. The thin spots are the paths that cannot be exercised
+537 tests. The thin spots are the paths that cannot be exercised
 without the real model: `hf_backend.py` (48%) and `cli.py` (71%), whose uncovered lines
 are mostly the blocked phases' error paths, plus `cell_eval_bridge.py` (61%), which
 delegates to a package that is not installed here.

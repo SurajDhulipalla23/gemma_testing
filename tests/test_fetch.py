@@ -413,8 +413,57 @@ class TestCommittedDigests:
         from litdepth.strata.sources import SOURCES
 
         recorded = set(self._entries())
-        missing = {s.filename for s in SOURCES.values() if s.url} - recorded
+        # Prefix sources hold many objects behind one URL, so there is no single file
+        # for `shasum -c` to check; their pin is the saved bucket listing instead.
+        missing = {s.filename for s in SOURCES.values() if s.url and not s.prefix} - recorded
         assert not missing, (
             f"automatable sources with no committed digest: {sorted(missing)}. "
             "Add them to docs/strata_sources.sha256 from data/strata/MANIFEST.json."
         )
+
+
+class TestPrefixSources:
+    """A bucket prefix is not a file, and the single-file fetcher must not treat it as one.
+
+    Without this, `fetch_sources` writes an HTTP body to a path that is a *directory*,
+    and the next run tries to sha256 that directory.
+    """
+
+    def test_download_skips_a_prefix_source(self, tmp_path):
+        from litdepth.strata.fetch import download_source
+        from litdepth.strata.sources import SOURCES
+
+        def exploding_opener(url):  # pragma: no cover - must never be called
+            raise AssertionError(f"a prefix source must not be fetched as one file: {url}")
+
+        result = download_source(
+            SOURCES["wikicrow2_corpus"], tmp_path, opener=exploding_opener
+        )
+        assert result.status == "skipped"
+        assert "bucket prefix" in result.detail
+
+    def test_download_skips_a_prefix_source_whose_directory_exists(self, tmp_path):
+        """The `present` branch would sha256 a directory. Order of checks matters."""
+        from litdepth.strata.fetch import download_source
+        from litdepth.strata.sources import SOURCES
+
+        (tmp_path / "wikicrow2").mkdir()
+        result = download_source(SOURCES["wikicrow2_corpus"], tmp_path)
+        assert result.status == "skipped"
+
+    def test_report_skips_a_prefix_source_whose_directory_exists(self, tmp_path):
+        from litdepth.strata.fetch import fetch_sources
+
+        (tmp_path / "wikicrow2").mkdir()
+        results = fetch_sources(["wikicrow2_corpus"], tmp_path, download=False)
+        assert [r.status for r in results] == ["skipped"]
+
+    def test_every_prefix_source_names_its_pin(self):
+        from litdepth.strata.sources import SOURCES
+
+        for source in SOURCES.values():
+            if source.prefix and source.required_for:
+                assert "listing" in source.notes, (
+                    f"{source.key} is a prefix source powering an axis, so its notes must "
+                    "name the listing that pins it; there is no single-file digest."
+                )

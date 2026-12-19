@@ -403,6 +403,12 @@ class TestSanityChecks:
         # Sentence length is related to publication count but not a function of it;
         # making it monotone in pub_count would trip the collinearity check, correctly.
         sentences = {s: "x" * int(max(1, pubs[s] * 0.2 + rng.integers(0, 400))) for s in symbols}
+        # Axis 5, with the real corpus's shape: deep genes get long articles, and a few
+        # articles come back empty -- skewed towards the deep genes, as they are in the
+        # release, because generation fails on the genes with the most to synthesise.
+        wikicrow = {s: int(max(1, pubs[s] * 1.5 + rng.integers(0, 3000))) for s in symbols}
+        empty = {"MYC", "GENE3"}
+        wikicrow = {s: n for s, n in wikicrow.items() if s not in empty}
         return build_strata_table(
             StrataInputs(
                 symbols=symbols,
@@ -411,6 +417,9 @@ class TestSanityChecks:
                 string_degree=degree,
                 tdl=tdl,
                 kg_sentences=sentences,
+                wikicrow_chars=wikicrow,
+                wikicrow_empty=empty,
+                wikicrow_available=True,
             ),
             primary_axis="depth_year",
         )

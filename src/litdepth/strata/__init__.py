@@ -9,9 +9,11 @@ from litdepth.strata.build import (
 )
 from litdepth.strata.depmap import gene_effect_scores, load_common_essentials
 from litdepth.strata.descriptions import (
+    WIKICROW_MIN_CHARS,
     describe_sentences,
     load_gene_info_descriptions,
     load_kg_sentences,
+    load_wikicrow_empty,
     load_wikicrow_index,
 )
 from litdepth.strata.fetch import (
@@ -51,6 +53,8 @@ __all__ = [
     "load_gene_info_descriptions",
     "load_kg_sentences",
     "load_wikicrow_index",
+    "WIKICROW_MIN_CHARS",
+    "load_wikicrow_empty",
     "load_entrez_symbol_map",
     "publication_counts",
     "EXPERIMENTAL_EVIDENCE_CODES",

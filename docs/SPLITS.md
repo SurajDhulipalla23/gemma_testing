@@ -230,7 +230,13 @@ for protein-coding genes [...] providing textual context on gene function, biolo
 pathways, and disease associations." The model was pretrained on literature-derived
 gene summaries. That makes WikiCrow presence and length the most mechanistically
 direct literature-depth axis available, not the nice-to-have it was ranked as — and
-it is the one axis still missing from the strata table.
+it was the one axis still missing from the strata table.
+
+*Acted on 2026-12-18:* the corpus turned out to be public after all (the registry's
+"240-article preview" note was wrong), and axis 5 is now computed from the 2024
+`wikicrow2` release. The report also quantifies the weight — WikiCrow is **10% of the
+pretraining mixture**. `prereg/deviations.md` §28 records the release choice, which
+very nearly determines the axis, and the two traps in the data.
 
 **Alias resolution was the authors' own rule.** Preregistration §4.1a resolves
 symbols through HGNC before intersecting gene sets. The report's preprocessing does

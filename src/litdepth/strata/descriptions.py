@@ -31,6 +31,8 @@ __all__ = [
     "describe_sentences",
     "load_gene_info_descriptions",
     "load_wikicrow_index",
+    "WIKICROW_MIN_CHARS",
+    "load_wikicrow_empty",
 ]
 
 
@@ -152,28 +154,131 @@ def load_gene_info_descriptions(path: str | Path, *, tax_id: str = "9606") -> di
     return out
 
 
-def load_wikicrow_index(root: str | Path) -> dict[str, int]:
-    """symbol -> entry length in characters, from a WikiCrow corpus directory.
+#: Articles at or below this many characters are read as *absent* rather than short.
+#: wikicrow2 ships 672 zero-byte articles; MYC is one of them, which settles what they
+#: are -- generation failures, not literature-thin genes. Coding them as length 0 would
+#: enter one of the best-studied genes in biology into the regression as maximally thin.
+#: Absent instead means ``wikicrow_present`` is False and ``wikicrow_chars`` is null, so
+#: CuratedFeatureModel mean-imputes it and raises its missing-value indicator.
+WIKICROW_MIN_CHARS = 1
 
-    Expects one file per gene (``<SYMBOL>.md`` / ``.txt``) or a single JSON mapping.
-    Returns an empty mapping when the corpus is absent; callers must then report axis 5
-    as unavailable rather than inferring absence of an entry from absence of the corpus
-    (PROJECT_SPEC.md §4.1 axis 5 is conditional on accessibility).
+
+def load_wikicrow_index(
+    root: str | Path, *, min_chars: int = WIKICROW_MIN_CHARS
+) -> dict[str, int]:
+    """symbol -> entry length in **characters**, from a WikiCrow corpus or index.
+
+    Accepts three shapes, so the strata builder does not care which one is on disk:
+
+    * an index TSV with ``symbol`` and ``n_chars`` columns, as written by
+      ``scripts/fetch_wikicrow.py`` (the cheap path -- one small file);
+    * a corpus directory of one ``<SYMBOL>.txt`` per gene (the raw path, read and
+      counted);
+    * a single JSON mapping of symbol to text or to a length.
+
+    Returns an empty mapping when nothing is present, so callers report axis 5 as
+    unavailable rather than inferring that no gene has an entry (PROJECT_SPEC.md §4.1
+    axis 5 is conditional on accessibility).
+
+    Length is in characters, never bytes. ``Path.stat().st_size`` would be bytes, which
+    differs from character count wherever an article carries a non-ASCII character, and
+    the axis is a length of text rather than a length of file.
+
+    Articles of ``min_chars`` or fewer characters are omitted entirely -- see
+    ``WIKICROW_MIN_CHARS``. Omission, not a zero, is what makes the distinction visible
+    downstream.
     """
     p = Path(root)
     if not p.exists():
         return {}
-    if p.is_file():
-        payload = json.loads(_open(p).read())
-        if isinstance(payload, dict):
-            return {
-                str(k).upper(): len(v) if isinstance(v, str) else int(v or 0)
-                for k, v in payload.items()
-            }
-        return {}
 
-    out: dict[str, int] = {}
-    for child in p.iterdir():
-        if child.is_file() and child.suffix.lower() in {".md", ".txt", ".json"}:
-            out[child.stem.upper()] = child.stat().st_size
+    if p.is_file():
+        if p.suffix.lower() in {".tsv", ".csv"}:
+            return _load_wikicrow_index_table(p, min_chars=min_chars)
+        payload = json.loads(_open(p).read())
+        if not isinstance(payload, dict):
+            return {}
+        out: dict[str, int] = {}
+        for key, value in payload.items():
+            n = len(value) if isinstance(value, str) else int(value or 0)
+            if n >= min_chars:
+                out[str(key).upper()] = n
+        return out
+
+    out = {}
+    for child in sorted(p.iterdir()):
+        if not (child.is_file() and child.suffix.lower() in {".md", ".txt"}):
+            continue
+        # Read rather than stat: st_size is bytes, and the axis is a text length.
+        n = len(child.read_text(encoding="utf-8", errors="replace"))
+        if n >= min_chars:
+            out[child.stem.upper()] = n
     return out
+
+
+def _load_wikicrow_index_table(path: Path, *, min_chars: int) -> dict[str, int]:
+    """Read the derived ``symbol``/``n_chars`` index written by the fetch script."""
+    import csv
+
+    with _open(path) as fh:
+        delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+        reader = csv.DictReader(fh, delimiter=delimiter)
+        if reader.fieldnames is None or "symbol" not in reader.fieldnames:
+            raise ValueError(
+                f"{path} has no 'symbol' column (saw {reader.fieldnames}); it is not a "
+                "WikiCrow index. Rebuild it with `make fetch-wikicrow`."
+            )
+        if "n_chars" not in reader.fieldnames:
+            raise ValueError(
+                f"{path} has no 'n_chars' column (saw {reader.fieldnames}). An index "
+                "without lengths cannot carry the axis; rebuild it with "
+                "`make fetch-wikicrow`."
+            )
+        out: dict[str, int] = {}
+        for row in reader:
+            symbol = (row.get("symbol") or "").strip().upper()
+            raw = (row.get("n_chars") or "").strip()
+            if not symbol or not raw:
+                continue
+            n = int(raw)
+            if n >= min_chars:
+                out[symbol] = n
+    return out
+
+
+def load_wikicrow_empty(root: str | Path) -> set[str]:
+    """Symbols whose WikiCrow object exists but holds nothing.
+
+    Kept apart from "no object at all", because the two mean opposite things. Measured
+    on the 2024 release against the published strata table: the 672 empty articles are
+    *deeper* than average (median log1p PMIDs 4.41 against 4.03, Mann-Whitney
+    p=7.8e-10; Tdark share 14.3% against 23.4%), consistent with generation failing on
+    the genes with the most literature to synthesise -- MYC is empty. The 206 genes with
+    no object at all run the other way (median first annotation 2022, modal TDL Tdark),
+    and are genuinely thin.
+
+    So neither group can be read as "short article", and they cannot be pooled either.
+    ``wikicrow_status`` keeps all three states distinct in the table.
+    """
+    p = Path(root)
+    if not p.exists():
+        return set()
+    if p.is_file():
+        if p.suffix.lower() not in {".tsv", ".csv"}:
+            return set()
+        import csv as _csv
+
+        with _open(p) as fh:
+            reader = _csv.DictReader(fh, delimiter="\t" if p.suffix.lower() == ".tsv" else ",")
+            if not reader.fieldnames or "n_chars" not in reader.fieldnames:
+                return set()
+            return {
+                (row.get("symbol") or "").strip().upper()
+                for row in reader
+                if (row.get("n_chars") or "").strip() == "0"
+            }
+    return {
+        child.stem.upper()
+        for child in p.iterdir()
+        if child.is_file() and child.suffix.lower() in {".md", ".txt"} and child.stat().st_size == 0
+    }

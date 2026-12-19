@@ -24,7 +24,8 @@ Axis orientation
 ----------------
 The axes do not share a direction. ``depth_year`` and ``tdl_rank`` increase as a gene
 gets *thinner* (a later first annotation; Tclin=0 -> Tdark=3), while ``log_pub_count``,
-``kg_sentence_chars`` and ``string_degree`` increase as it gets *deeper*. The spec
+``kg_sentence_chars``, ``wikicrow_chars`` and ``string_degree`` increase as it gets
+*deeper*. The spec
 defines LDS as accuracy regressed on literature depth, with a steep positive slope
 meaning "literature retriever" (§1.1), so ``literature_depth`` must be deep-upward
 whichever axis is primary. ``DEPTH_AXIS_ORIENTATION`` records the sign per axis and
@@ -58,6 +59,7 @@ DEPTH_AXIS_ORIENTATION: dict[str, int] = {
     "pub_count": +1,
     "kg_sentence_chars": +1,
     "kg_sentence_tokens": +1,
+    "wikicrow_chars": +1,
     "string_degree": +1,
     "log1p_string_degree": +1,
     "n_experimental_annotations": +1,
@@ -83,6 +85,10 @@ class StrataInputs:
     kg_sentence_tokens: Mapping[str, int] = field(default_factory=dict)
     gene_info_description: Mapping[str, str] = field(default_factory=dict)
     wikicrow_chars: Mapping[str, int] = field(default_factory=dict)
+    #: Symbols whose corpus object exists but is empty -- held apart from symbols
+    #: with no object at all, because the two mean opposite things (descriptions.
+    #: load_wikicrow_empty). Both give a null length; only one means 'thin'.
+    wikicrow_empty: frozenset[str] | set[str] = field(default_factory=set)
     wikicrow_available: bool = False
     common_essential: frozenset[str] | set[str] = field(default_factory=set)
     gene_effect: Mapping[str, float] = field(default_factory=dict)
@@ -151,6 +157,22 @@ def build_strata_table(
             # -- axis 5: reference-corpus presence
             "wikicrow_present": (
                 [s in inputs.wikicrow_chars for s in symbols]
+                if inputs.wikicrow_available
+                else [None] * len(symbols)
+            ),
+            # Three states, not two. "empty" is an object that exists and holds
+            # nothing: a generation failure, concentrated on the *deepest* genes (MYC
+            # is empty), so it must never be read as a short article or pooled with
+            # "absent", which is the genuinely thin group. Both carry a null length;
+            # this column is what tells them apart, and what a missingness indicator
+            # downstream should be built from.
+            "wikicrow_status": (
+                [
+                    "article"
+                    if s in inputs.wikicrow_chars
+                    else ("empty" if s in inputs.wikicrow_empty else "absent")
+                    for s in symbols
+                ]
                 if inputs.wikicrow_available
                 else [None] * len(symbols)
             ),
@@ -268,7 +290,14 @@ def sanity_check_strata(
 
     report = SanityReport(n_genes=len(df))
 
-    axes = ["depth_year", "log_pub_count", "tdl_rank", "kg_sentence_chars", "string_degree"]
+    axes = [
+        "depth_year",
+        "log_pub_count",
+        "tdl_rank",
+        "kg_sentence_chars",
+        "wikicrow_chars",
+        "string_degree",
+    ]
     present = [a for a in axes if a in df.columns]
 
     for axis in present:

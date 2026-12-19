@@ -5,10 +5,13 @@
 of which bytes produced the published strata table. `tests/test_fetch.py` fails if it
 drifts from the registry.
 
-Only *downloaded* sources go in: a source with a URL. Derived files such as
-`pharos_targets.tsv` are hashed in the manifest but excluded here, because the point
-of this file is `shasum -c` after a fetch, and a derived file's digest depends on when
-it was rebuilt rather than on what was downloaded.
+Only *downloaded single files* go in: a source with a URL and no `prefix` flag.
+Derived files such as `pharos_targets.tsv` and `wikicrow2_index.tsv` are hashed in
+the manifest but excluded here, because the point of this file is `shasum -c` after a
+fetch, and a derived file's digest depends on when it was rebuilt rather than on what
+was downloaded. Prefix sources (a bucket of many objects) are excluded for a
+different reason: there is no single file to hash, and their pin is the saved bucket
+listing, which carries a per-object md5.
 """
 
 from __future__ import annotations
@@ -27,7 +30,9 @@ def main(argv: list[str] | None = None) -> int:
 
     from litdepth.strata.sources import SOURCES
 
-    downloaded = {s.filename for s in SOURCES.values() if s.url}
+    # Prefix sources are excluded: `shasum -c` has no row to offer for a bucket of
+    # 19,249 objects. Their pin is the saved bucket listing (see Source.prefix).
+    downloaded = {s.filename for s in SOURCES.values() if s.url and not s.prefix}
     manifest_path = root / "MANIFEST.json"
     if not manifest_path.exists():
         print(f"{manifest_path} not found; run `make fetch-sources` first", file=sys.stderr)

@@ -834,3 +834,58 @@ scoped to the blocks after it rather than to the whole prompt.
 document and is not edited; `ARM_SPECS["1"]` now reads "Reference condition: the stock
 prompt, unmodified", with a comment pointing here. Arm 1 remains the reference
 condition in every other respect.
+
+## 28. WikiCrow (axis 5) is obtainable after all, and which release is nearly the whole axis
+
+**Date:** 2026-12-18. **Reason:** the registry recorded WikiCrow as unobtainable — "only
+the 240-article preview from the PaperQA2 paper, not the full ~20k-gene set". That was
+wrong. The full corpus is public, as two prefixes under `gs://fh-public/`, each about
+19,250 per-gene `.txt` objects covering ~99% of approved protein-coding HGNC symbols.
+Axis 5 is now computed rather than reported unavailable, and the strata table has all
+six axes.
+
+This matters more than filling in a column. The technical report lists WikiCrow as
+**10% of the pretraining mixture** — "an auxiliary knowledge base of literature-derived
+functional gene summaries". Every other axis measures how much literature *exists* about
+a gene. This one measures how much of it the model was actually shown, which is closer to
+the mechanism the LDS is trying to detect than anything else available.
+
+**The 2023 release is rejected, with evidence, not merely unused.** Two releases exist
+and they are not versions of one measurement: Spearman between their article lengths is
+**0.13**, and below 500 bytes their gene sets overlap with Jaccard **0.011**. So the
+choice of release very nearly *is* the axis. `wikicrow/` (2023-12-08) skipped genes that
+already had good Wikipedia articles and left a placeholder instead, so the best-studied
+genes get the *shortest* files — TP53 220 B, EGFR 249 B, KRAS 221 B, GAPDH 259 B, all
+sharing a 217-character boilerplate prefix. Median length is 232 B across a panel of
+famous genes against 236 B for `C#orf#` genes: no discrimination, and if anything
+inverted. `wikicrow2/` (2024-10-23) is the release reference [51] of the report names in
+its data-availability statement, and it separates the same panels 11,927 B against
+3,399 B, with a 2–3 character common prefix among its shortest articles (so no
+boilerplate band). The 2023 release predates the model, which makes it look like the
+safer pick; it is recorded in `sources.py` as `REJECTED` with `required_for=()` and a
+test asserts that, because the next person to look will have the same thought.
+
+**Length is characters, not file bytes.** `Path.stat().st_size` is the obvious
+implementation and is wrong wherever an article carries a non-ASCII character — A1BG is
+8,508 characters in 8,520 bytes. A test plants a non-ASCII article and asserts the
+character count, so a revert to `st_size` fails.
+
+**Empty is not absent, and the difference runs the wrong way from the obvious guess.**
+672 of the 19,249 objects are zero bytes. These are generation failures, not thin genes,
+and the failures are **concentrated on the deepest genes**: median `log_pub_count` 4.41
+against 4.03 for genes with an article (Mann-Whitney p = 7.8e-10), Tdark share 14.3%
+against 23.4%, and `MYC` is among them. The 206 genes with no object at all run the
+opposite way — median first annotation 2022, modal TDL `Tdark` — and are genuinely thin.
+Coding the empties as length 0 would therefore have entered some of the best-studied
+genes in biology into the regression as maximally literature-thin, and pooling them with
+the absent group would have mixed a deep-skewed set with a thin-skewed one. Both get a
+null length; `wikicrow_status` (`article` / `empty` / `absent`) is what keeps them
+apart, and it is what any missingness indicator downstream must be built from. The
+missingness here is **not** at random and must not be described as such.
+
+**Scope.** Nothing about the arms changes: WikiCrow is a stratification axis, not prompt
+material. The arms are still built from `kg_sentences.json`. Notably
+`kg_sentence_chars ~ wikicrow_chars` is only +0.25, so the model's own knowledge-graph
+sentence and its WikiCrow article are weakly related and are not interchangeable
+measures.
+

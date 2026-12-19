@@ -181,6 +181,7 @@ def cmd_strata(args: argparse.Namespace) -> int:
         "log_pub_count": bool(inputs.pub_count),
         "tdl_rank": bool(inputs.tdl),
         "kg_sentence_chars": bool(inputs.kg_sentences),
+        "wikicrow_chars": bool(inputs.wikicrow_chars),
         "string_degree": bool(inputs.string_degree),
     }
     report = sanity_check_strata(
@@ -226,6 +227,7 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
         load_entrez_symbol_map,
         load_kg_sentences,
         load_tdl,
+        load_wikicrow_empty,
         load_wikicrow_index,
         publication_counts,
         source_path,
@@ -306,10 +308,20 @@ def _load_strata_inputs(config: Any, args: argparse.Namespace) -> Any:
         kwargs["string_degree"] = {g: len(n) for g, n in graph.items()}
         kwargs["string_threshold"] = threshold
 
-    wikicrow = root / "wikicrow"
-    index = load_wikicrow_index(wikicrow)
+    # Axis 5. Prefer the derived index `make fetch-wikicrow` writes -- one small file
+    # rather than 19,249 -- and fall back to reading the corpus directly. `wikicrow/`
+    # is NOT a fallback: that release is rejected (sources.py), because its famous-gene
+    # articles are boilerplate stubs and using it would feed a near-constant column
+    # into the primary regression.
+    wikicrow_index = root / "wikicrow2_index.tsv"
+    wikicrow_corpus = root / "wikicrow2"
+    index = load_wikicrow_index(
+        wikicrow_index if wikicrow_index.exists() else wikicrow_corpus
+    )
     if index:
+        source = wikicrow_index if wikicrow_index.exists() else wikicrow_corpus
         kwargs["wikicrow_chars"] = index
+        kwargs["wikicrow_empty"] = load_wikicrow_empty(source)
         kwargs["wikicrow_available"] = True
 
     return StrataInputs(**kwargs)
